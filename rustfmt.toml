@@ -1,0 +1,7 @@
+# Only options that exist on stable rustfmt, so a stable and a nightly toolchain format
+# identically (evaluated in docs/development.md#formatting).
+style_edition = "2024"
+max_width = 100
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true

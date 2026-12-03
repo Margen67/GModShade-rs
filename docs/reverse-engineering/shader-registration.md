@@ -1,0 +1,57 @@
+# Shader registration (GMod `dev`, win64) — findings
+
+Method: static analysis only (PE exports/imports, RTTI, unwind tables, disassembly) of the
+attached `materialsystem.dll`, `game_shader_generic_garrysmod.dll`, `shaderapidx9.dll`,
+`stdshader_dx9.dll`. Nothing here has been tested in game. RVAs are for the build analysed and
+are evidence only; the code finds everything by string, RTTI and unwind tables.
+
+## Verified (static)
+
+- `game_shader_generic_garrysmod.dll` exports only `CreateInterface` (+ `cvar`). It answers
+  `ShaderDLL004` with a `CShaderDLL` (RTTI) object. Vtable (primary, 6 slots): 0 `Connect(factory, bool isMaterialSystem)`,
+  1 `Disconnect(bool)`, 2 `ShaderCount()`, 3 `GetShader(int)`, 4 `Connect(factory)` (calls slot 0 with false),
+  5 `Disconnect()` (calls slot 1 with false). Secondary base at +8: `InsertShader(IShader*)`.
+  `Connect` fetches `MaterialSystemHardwareConfig012`, `VMaterialSystemConfig002`, `ShaderSystem002` from the factory.
+- `materialsystem.dll` (mod shader loader, chunk at RVA 0x4a1fd): skips if game dir is empty/cstrike/hl2mp/
+  lostcoast/episodic/portal/tf... etc.; otherwise loads `game_shader_dx%d%s` for %d = 6..dxSupportLevel
+  (suffix ".dll"), then `game_shader_generic_garrysmod.dll`, each via `CShaderSystem` vtable slot 21
+  with path ID `"GAMEBIN"` and `bModShaderDLL = true`.
+  => **A DLL named `game_shader_dx9.dll` in the GAMEBIN directory is loaded by the engine at start-up, no hooks.** (not yet tested)
+- `CShaderSystem::LoadShaderDLL(this, name, pathID, bMod)` = primary vtable slot 21 (RVA 0x4a4d0):
+  `IFileSystem::LoadModule(name, pathID, !bMod)` (fs vtable +0xc8; Unload +0xd0), module factory,
+  `factory("ShaderDLL004")`, `Connect(factory, false)`, record appended to a 72-byte-per-entry array, shader map rebuilt (RVA 0x4b1c0).
+  It is the only primary-vtable function that references the string `ShaderDLL004` => found without a signature.
+  Calling it again for an already-loaded name takes a different (replace) path: do not.
+- `ShaderSystem002` create function returns `&g_ShaderSystem + 8`, i.e. the **secondary-base** subobject
+  (RTTI locator offset 8, 7 slots). The complete object's primary vtable has 22 slots. The static object is
+  pre-initialised in `.data` (vptrs at RVA 0xdb5a0/0xdb5a8).
+- `IShader` vtable of `CBaseShader`/`CShader` (20 slots), from `g_premultiplied` etc.:
+  0 GetName, 1 GetFallbackShader(params)->NULL, 2 GetNumParams (=13 base + own), 3 InitShaderParams,
+  4 InitShaderInstance, 5 DrawElements(params, modFlags, shadow, api, vertexCompression, ctxData),
+  6 GetParamName, 7 GetParamHelp, 8 GetParamType, 9 GetParamDefault, 10 ComputeModulationFlags,
+  11 NeedsPowerOfTwoFrameBufferTexture (params[2] int @+0x10, bit 14), 12 NeedsFullFrameBufferTexture (bit 15),
+  13 IsTranslucent (params[0] int @+0x10, bit 21), 14 GetParamFlags, 15 GetFlags,
+  16 GetSoftwareVertexShader (`[this+8]`), 17-19 protected OnInitShaderParams/OnInitShaderInstance/OnDrawElements.
+  Slots 10, 15, 16 semantics are inferred (names from SDK order); the others match code behaviour.
+- 13 base params (name | type | default | flags): $flags 1 - 1; $flags_defined 1 - 1; $flags2 1 - 1;
+  $flags_defined2 1 - 1; $color 2 "[1 1 1]" 0; $alpha 7 - 0; $basetexture 0 "shadertest/BaseTexture" 0;
+  $frame 1 - 0; $basetexturetransform 10 "center .5 .5 scale 1 1 rotate 0 translate 0 0" 0;
+  $flashlighttexture 0 "effects/flashlight001" 1; $flashlighttextureframe 1 - 1; $color2 2 "[1 1 1]" 0;
+  $srgbtint 2 "[1 1 1]" 0. Entries are 40 bytes: name, help, type(i32), default, flags(i32).
+- Hardware shaders: `IShaderShadow` (slots seen: 15 EnableBlending, 16 BlendFunc, 23 SetVertexShader(name, idx),
+  24 SetPixelShader) take a *name*; shaderapidx9 loads `shaders\fxc\<name>.vcs` (fallback `shaders\vsh|psh\<name>.vcs`);
+  header version check (5 and 6 handled; expected value not yet extracted). shaderapidx9 still imports `d3dx9_42.dll` (D3DXCompileShader).
+  Shadow/dynamic API slot indices beyond these are NOT verified (they differ from my memory of the SDK by 2 after slot 16).
+
+## Open / next
+
+1. Extract expected `.vcs` version + header/combo layout from shaderapidx9 (`Shader %s is the wrong version %d, expecting %d`, RVA 0x359ed; loader RVA 0x34dd0).
+   Decide: generate `.vcs` (preferred, native) vs inject bytecode.
+2. Need `filesystem_stdio.dll` to confirm how `LoadModule` resolves a path ID / absolute paths (runtime-load path).
+3. Verify IShaderShadow / IShaderDynamicAPI vtable layouts from RTTI + several stock shaders before any draw code.
+4. Lighting API (`IShaderDynamicAPI` light-state/ambient-cube/lightmap slots) from `stdshader_dx9` `VertexLitGeneric`.
+5. In-game test: install DLL as `bin/win64/game_shader_dx9.dll`; VMT using shader `GModShade_Test`; `Material(...):GetShader()`.
+
+## Environment limits seen
+No nightly toolchain and no Windows target are installable here (static.rust-lang.org blocked); local checks use
+stable + `RUSTC_BOOTSTRAP=1` on Linux for the platform-independent `engine` module only.

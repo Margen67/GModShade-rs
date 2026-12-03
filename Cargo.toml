@@ -1,0 +1,106 @@
+[package]
+name = "gmodshade"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Native custom material shaders for Garry's Mod (64-bit Windows, dev branch)"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/Margen67/GModShade-rs"
+readme = ".github/README.md"
+keywords = ["garrys-mod", "gmod", "shader", "source-engine"]
+categories = ["game-development", "rendering"]
+
+# Only what the code uses today:
+# - `object` parses the PE headers of the engine DLLs (and nothing else: no archives, no ELF).
+# - `iced-x86` decodes instructions, so a reference to a string is only accepted if a real
+#   instruction (inside a function the unwind tables know about) makes it.
+# - `memchr` is the fast byte-pattern search used by the RTTI and string scanners.
+# - `windows-sys` is the handful of Win32 calls needed to find the engine modules.
+[dependencies]
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder"] }
+memchr = "2.8.3"
+object = { version = "0.41.0", default-features = false, features = ["read_core", "pe"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }
+
+[lib]
+name = "gmodshade"
+# `cdylib` is the DLL; `rlib` lets the integration tests link the engine-analysis code.
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+# MSVC writes the debug info to a separate .pdb, which CI uploads next to the DLL.
+debug = "limited"
+strip = false
+
+# Every lint on, including the pedantic, nursery and cargo groups, except the ones that are
+# wrong for this crate (each is explained in docs/development.md#lints).
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+future_incompatible = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+missing_debug_implementations = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_results = "warn"
+single_use_lifetimes = "warn"
+let_underscore_drop = "warn"
+non_ascii_idents = "deny"
+variant_size_differences = "warn"
+meta_variable_misuse = "warn"
+macro_use_extern_crate = "warn"
+redundant_imports = "warn"
+unit_bindings = "warn"
+unused_crate_dependencies = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+missing_safety_doc = "warn"
+multiple_unsafe_ops_per_block = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+as_underscore = "warn"
+clone_on_ref_ptr = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+string_to_string = "warn"
+rc_buffer = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+same_name_method = "warn"
+str_to_string = "warn"
+try_err = "warn"
+verbose_file_reads = "warn"
+get_unwrap = "warn"
+lossy_float_literal = "warn"
+mem_forget = "warn"
+mixed_read_write_in_expression = "warn"
+mod_module_files = "warn"
+pub_without_shorthand = "warn"
+semicolon_inside_block = "warn"
+tests_outside_test_module = "warn"
+# Wrong for this crate: the module only builds for x86_64, so pointer-width casts cannot
+# truncate, and the engine's structures are read at fixed, verified offsets.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+# Contradicts the rustc lint `unreachable_pub`; only `unreachable_pub` is kept.
+redundant_pub_crate = "allow"
