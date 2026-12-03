@@ -24,7 +24,7 @@ if (!(Test-Path -LiteralPath (Join-Path $GmodDir 'garrysmod'))) {
 
 Push-Location $repo
 try {
-    Write-Host "== Building (nightly, release, target-cpu=native)"
+    Write-Output "== Building (nightly, release, target-cpu=native)"
     # Passed through RUSTFLAGS so it applies to the target crates only, not build scripts.
     $env:RUSTFLAGS = '-C target-cpu=native'
     cargo +nightly build --release --locked --target $target
@@ -45,7 +45,7 @@ $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
 if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A -or $machine -ne 0x8664) {
     throw "$dll is not a 64-bit Windows DLL; nothing was installed"
 }
-Write-Host ("Built {0} ({1:N0} bytes)" -f $dll, $bytes.Length)
+Write-Output ("Built {0} ({1:N0} bytes)" -f $dll, $bytes.Length)
 
 $gm = Join-Path $GmodDir 'garrysmod'
 $installs = @(
@@ -62,16 +62,16 @@ foreach ($item in $installs) {
     catch {
         throw "Could not write $($item.To) (is Garry's Mod running?): $_"
     }
-    Write-Host "Installed $($item.To)"
+    Write-Output "Installed $($item.To)"
 }
 
 # The addon folder belongs entirely to GModShade-rs, so it is replaced as a whole.
 $addonDest = Join-Path $gm 'addons\gmodshade'
 if (Test-Path -LiteralPath $addonDest) {
-    Write-Host "Replacing $addonDest"
+    Write-Output "Replacing $addonDest"
     Remove-Item -LiteralPath $addonDest -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $addonDest | Out-Null
 Copy-Item -Path (Join-Path $repo 'addon\*') -Destination $addonDest -Recurse -Force
-Write-Host "Installed addon to $addonDest"
-Write-Host "Done. Restart Garry's Mod so the engine loads the shader DLL."
+Write-Output "Installed addon to $addonDest"
+Write-Output "Done. Restart Garry's Mod so the engine loads the shader DLL."

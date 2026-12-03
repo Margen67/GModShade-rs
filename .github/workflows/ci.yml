@@ -29,8 +29,9 @@ jobs:
           RUSTFLAGS: -C target-cpu=x86-64-v2
         run: cargo build --locked --release
 
+  # The actions below are container/Linux-only.
   deny:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@main
       - uses: EmbarkStudios/cargo-deny-action@main
@@ -38,7 +39,7 @@ jobs:
           command: check
 
   unused-dependencies:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@main
       - uses: bnjbvr/cargo-machete@main

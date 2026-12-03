@@ -101,7 +101,7 @@ fn unwind_chain_maps_chunk_to_function_start() {
     let image = Image::new(&data, base).expect("image");
     let functions = FunctionTable::new(&image);
     let strings = xref::find_cstrings(&image, b"ShaderDLL004");
-    assert!(!strings.is_empty());
-    let refs = xref::find_rip_references(&image, &functions, strings[0]);
+    let first = *strings.first().expect("the ShaderDLL004 string");
+    let refs = xref::find_rip_references(&image, &functions, first);
     assert!(refs.iter().any(|&r| functions.function_start(r).is_some()));
 }

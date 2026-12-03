@@ -47,7 +47,9 @@ impl<'a> FunctionTable<'a> {
         let mut chunks: Vec<Chunk> = image
             .exception_directory()
             .unwrap_or_default()
-            .chunks_exact(12)
+            .as_chunks::<12>()
+            .0
+            .iter()
             .filter_map(|entry| {
                 let word = |i: usize| -> Option<u32> {
                     Some(u32::from_le_bytes(

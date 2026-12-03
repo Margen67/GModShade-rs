@@ -15,7 +15,7 @@ restriction lints (unsafe documentation, `unwrap`/`expect`/`panic`/indexing). Di
 
 ## Formatting
 
-`rustfmt.toml` uses only options available on stable rustfmt so stable and nightly agree.
+`rustfmt.toml` uses only options available on stable rustfmt. The pinned nightly toolchain is authoritative: stable rustfmt formats a few expressions differently, so run `cargo +nightly fmt`.
 
 ## Platform-independent code
 
