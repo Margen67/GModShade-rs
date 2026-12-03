@@ -2,7 +2,8 @@
 
 | Item | State |
 | --- | --- |
-| Repo config, lints, CI, release workflow, local install script | written; workflows and script **never run** |
+| Repo config, lints, CI | CI green on `windows-latest` + Linux (fmt, clippy `-D warnings`, test, release build, deny, machete, actionlint, PSScriptAnalyzer) |
+| Release workflow, local install script | written; **never run** |
 | `engine` analysis (PE, unwind chunks, xrefs, RTTI, `LoadShaderDLL` resolver) | unit + integration tested against the real `materialsystem.dll` on Linux (static) |
 | Windows modules (`CreateInterface`, `ShaderDLL004` object, `GModShade_Test` shader, entry) | type-checked and linted with `cfg(windows)` faked on Linux; **not built for Windows, not run** |
 | In-game behaviour | **untested** |
@@ -11,7 +12,6 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 ## Next
 
-1. Run CI; fix whatever the real Windows build finds.
+1. Run `scripts/install-local.ps1` on the real machine.
 2. In-game test of the proof of concept (steps in the README).
 3. Extract the `.vcs` format; verify `IShaderShadow`/`IShaderDynamicAPI` slots; draw geometry.
-4. Needed from the user: `filesystem_stdio.dll` (how `LoadModule` resolves path IDs) for the run-time loading path.

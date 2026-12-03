@@ -43,11 +43,18 @@ are evidence only; the code finds everything by string, RTTI and unwind tables.
   header version check (5 and 6 handled; expected value not yet extracted). shaderapidx9 still imports `d3dx9_42.dll` (D3DXCompileShader).
   Shadow/dynamic API slot indices beyond these are NOT verified (they differ from my memory of the SDK by 2 after slot 16).
 
+## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
+
+`CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID
+becomes `"EXECUTABLE_PATH"`; a name starting `//` is parsed as `//PATHID/file`; otherwise each search path of the path ID is
+tried as `"%s%s"` (search path + name), and if none loads, **the name is tried as given** (so an absolute path works as a
+fallback). Hence `LoadShaderDLL` can load a DLL outside `GAMEBIN` by absolute path. Not yet used by the code; untested in game.
+
 ## Open / next
 
 1. Extract expected `.vcs` version + header/combo layout from shaderapidx9 (`Shader %s is the wrong version %d, expecting %d`, RVA 0x359ed; loader RVA 0x34dd0).
    Decide: generate `.vcs` (preferred, native) vs inject bytecode.
-2. Need `filesystem_stdio.dll` to confirm how `LoadModule` resolves a path ID / absolute paths (runtime-load path).
+2. ~~filesystem_stdio.dll LoadModule~~ done, see below.
 3. Verify IShaderShadow / IShaderDynamicAPI vtable layouts from RTTI + several stock shaders before any draw code.
 4. Lighting API (`IShaderDynamicAPI` light-state/ambient-cube/lightmap slots) from `stdshader_dx9` `VertexLitGeneric`.
 5. In-game test: install DLL as `bin/win64/game_shader_dx9.dll`; VMT using shader `GModShade_Test`; `Material(...):GetShader()`.
