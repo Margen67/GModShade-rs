@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  POWERSHELL_TELEMETRY_OPTOUT: 1
+  # Portable x86-64 (SSE4.2); never target-cpu=native here: the runner's CPU is not the user's.
+  RUSTFLAGS: -C target-cpu=x86-64-v2
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@main
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@master
+      - name: Build
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc
+      - name: Package
+        run: |-
+          $sha = "${env:GITHUB_SHA}".Substring(0, 10)
+          $out = "out/GModShade-rs-$sha"
+          $gm = "$out/garrysmod"
+          $built = "target/x86_64-pc-windows-msvc/release"
+          New-Item -ItemType Directory -Force "$gm/bin/win64", "$gm/lua/bin", "$gm/addons/gmodshade" | Out-Null
+          Copy-Item "$built/gmodshade.dll" "$gm/bin/win64/game_shader_dx9.dll"
+          Copy-Item "$built/gmodshade.dll" "$gm/lua/bin/gmcl_gmodshade_win64.dll"
+          Copy-Item -Recurse addon/* "$gm/addons/gmodshade/"
+          Copy-Item LICENSE, .github/README.md $out
+          # Bundled HLSL sources are copied here once the project has shaders.
+          Compress-Archive -Path "$out/*" -DestinationPath "out/GModShade-rs-$sha.zip"
+          Copy-Item "$built/gmodshade.pdb" "out/GModShade-rs-$sha.pdb"
+      - uses: actions/upload-artifact@main
+        with:
+          name: GModShade-rs
+          path: out/*.zip
+      - uses: actions/upload-artifact@main
+        with:
+          name: GModShade-rs-symbols
+          path: out/*.pdb
+      - uses: softprops/action-gh-release@master
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |-
+            out/*.zip
+            out/*.pdb

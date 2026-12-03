@@ -45,16 +45,30 @@ pub enum ResolveError {
 impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInImage => f.write_str("the ShaderSystem002 pointer is outside materialsystem.dll"),
-            Self::NoRtti => f.write_str("the ShaderSystem002 object has no readable RTTI"),
-            Self::WrongClass(name) => write!(f, "ShaderSystem002 is a `{name}`, not a CShaderSystem"),
-            Self::NoPrimaryVtable => f.write_str("the CShaderSystem object has an unexpected layout"),
-            Self::InterfaceString(n) => {
-                write!(f, "the string ShaderDLL004 occurs {n} times, expected exactly once")
+            Self::NotInImage => {
+                f.write_str("the ShaderSystem002 pointer is outside materialsystem.dll")
             }
-            Self::NoSlot => f.write_str("no CShaderSystem virtual function references ShaderDLL004"),
+            Self::NoRtti => f.write_str("the ShaderSystem002 object has no readable RTTI"),
+            Self::WrongClass(name) => {
+                write!(f, "ShaderSystem002 is a `{name}`, not a CShaderSystem")
+            }
+            Self::NoPrimaryVtable => {
+                f.write_str("the CShaderSystem object has an unexpected layout")
+            }
+            Self::InterfaceString(n) => {
+                write!(
+                    f,
+                    "the string ShaderDLL004 occurs {n} times, expected exactly once"
+                )
+            }
+            Self::NoSlot => {
+                f.write_str("no CShaderSystem virtual function references ShaderDLL004")
+            }
             Self::AmbiguousSlot(slots) => {
-                write!(f, "several CShaderSystem virtual functions reference ShaderDLL004: {slots:?}")
+                write!(
+                    f,
+                    "several CShaderSystem virtual functions reference ShaderDLL004: {slots:?}"
+                )
             }
         }
     }
@@ -75,7 +89,8 @@ pub struct LoadShaderDll {
 
 /// The signature of `LoadShaderDLL`, from its disassembly: `this`, a module file name, a
 /// search path ID, and whether the DLL is a mod shader DLL (which skips signature checks).
-type LoadShaderDllFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool) -> bool;
+type LoadShaderDllFn =
+    unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, bool) -> bool;
 
 /// Resolves `LoadShaderDLL` from the `ShaderSystem002` interface pointer `interface`.
 ///
@@ -96,7 +111,9 @@ pub fn resolve(
         .ok_or(ResolveError::NoRtti)?;
     let locator = rtti::locator_of(image, vtable).ok_or(ResolveError::NoRtti)?;
     if locator.name != SHADER_SYSTEM_CLASS {
-        return Err(ResolveError::WrongClass(String::from_utf8_lossy(locator.name).into_owned()));
+        return Err(ResolveError::WrongClass(
+            String::from_utf8_lossy(locator.name).into_owned(),
+        ));
     }
 
     // The interface pointer is a subobject; step back to the complete object and check that
@@ -125,7 +142,11 @@ pub fn resolve(
     let matching: Vec<usize> = slots
         .iter()
         .enumerate()
-        .filter(|&(_, &f)| functions.function_start(f).is_some_and(|s| referrers.contains(&s)))
+        .filter(|&(_, &f)| {
+            functions
+                .function_start(f)
+                .is_some_and(|s| referrers.contains(&s))
+        })
         .map(|(i, _)| i)
         .collect();
     match matching.as_slice() {
@@ -150,11 +171,19 @@ impl LoadShaderDll {
     /// made on the thread that owns the material system (the main thread), and the DLL that
     /// is loaded must stay loaded for the rest of the process: the engine keeps pointers to
     /// the shaders it registers.
+    #[must_use]
     pub unsafe fn call(&self, name: &CStr, path_id: &CStr) -> bool {
         // SAFETY: `function` is the address of a function with exactly this signature,
         // established by `resolve` from the engine's own code.
         let function: LoadShaderDllFn = unsafe { std::mem::transmute(self.function as usize) };
         // SAFETY: the caller guarantees the object, thread and lifetime requirements.
-        unsafe { function(self.object as *mut c_void, name.as_ptr(), path_id.as_ptr(), true) }
+        unsafe {
+            function(
+                self.object as *mut c_void,
+                name.as_ptr(),
+                path_id.as_ptr(),
+                true,
+            )
+        }
     }
 }

@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Margen67
+//! `GModShade_Test`: the smallest possible native material shader. It only proves that the
+//! engine registers and accepts a shader implemented in this DLL; it draws nothing yet.
+//!
+//! The vtable order and the base parameter table were read out of the game's own shader DLL
+//! (see `docs/reverse-engineering/shader-registration.md`); slots 10, 15 and 16 are named by
+//! inference.
+
+use std::ffi::{CStr, c_char, c_int, c_void};
+
+const NAME: &CStr = c"GModShade_Test";
+
+/// `ShaderParamInfo` of one of the 13 parameters every shader has.
+struct Param {
+    name: &'static CStr,
+    help: &'static CStr,
+    kind: c_int,
+    default: Option<&'static CStr>,
+    flags: c_int,
+}
+
+const fn param(
+    name: &'static CStr,
+    help: &'static CStr,
+    kind: c_int,
+    default: Option<&'static CStr>,
+    flags: c_int,
+) -> Param {
+    Param {
+        name,
+        help,
+        kind,
+        default,
+        flags,
+    }
+}
+
+/// Copied from the table `CBaseShader` uses (40-byte entries: name, help, type, default,
+/// flags). Types: 0 texture, 1 integer, 2 color, 7 float, 10 matrix.
+static BASE_PARAMS: [Param; 13] = [
+    param(c"$flags", c"flags", 1, None, 1),
+    param(c"$flags_defined", c"flags_defined", 1, None, 1),
+    param(c"$flags2", c"flags2", 1, None, 1),
+    param(c"$flags_defined2", c"flags2_defined", 1, None, 1),
+    param(c"$color", c"color", 2, Some(c"[1 1 1]"), 0),
+    param(c"$alpha", c"alpha", 7, None, 0),
+    param(
+        c"$basetexture",
+        c"Base Texture with lighting built in",
+        0,
+        Some(c"shadertest/BaseTexture"),
+        0,
+    ),
+    param(c"$frame", c"Animation Frame", 1, None, 0),
+    param(
+        c"$basetexturetransform",
+        c"Base Texture Texcoord Transform",
+        10,
+        Some(c"center .5 .5 scale 1 1 rotate 0 translate 0 0"),
+        0,
+    ),
+    param(
+        c"$flashlighttexture",
+        c"flashlight spotlight shape texture",
+        0,
+        Some(c"effects/flashlight001"),
+        1,
+    ),
+    param(
+        c"$flashlighttextureframe",
+        c"Animation Frame for $flashlight",
+        1,
+        None,
+        1,
+    ),
+    param(c"$color2", c"color2", 2, Some(c"[1 1 1]"), 0),
+    param(
+        c"$srgbtint",
+        c"tint value to be applied when running on new-style srgb parts",
+        2,
+        Some(c"[1 1 1]"),
+        0,
+    ),
+];
+
+/// `MATERIAL_VAR_TRANSLUCENT`, bit 21 of `$flags`.
+const FLAG_TRANSLUCENT: c_int = 1 << 21;
+
+/// The start of an `IMaterialVar`: its vtable pointer, one more word, then the integer value
+/// (offset 0x10, as read by the game's own `IsTranslucent`).
+#[repr(C)]
+struct MaterialVar {
+    _vtable: usize,
+    _unknown: usize,
+    int_value: c_int,
+}
+
+/// The engine's `IMaterialVar **` parameter array.
+type Vars = *const *const MaterialVar;
+
+#[repr(C)]
+struct Vtable {
+    get_name: extern "C" fn(*const Shader) -> *const c_char,
+    get_fallback_shader: extern "C" fn(*const Shader, Vars) -> *const c_char,
+    get_num_params: extern "C" fn(*const Shader) -> c_int,
+    init_shader_params: extern "C" fn(*const Shader, Vars, *const c_char),
+    init_shader_instance:
+        extern "C" fn(*const Shader, Vars, *const c_void, *const c_char, *const c_char),
+    draw_elements: extern "C" fn(
+        *const Shader,
+        Vars,
+        c_int,
+        *const c_void,
+        *const c_void,
+        c_int,
+        *mut *mut c_void,
+    ),
+    get_param_name: extern "C" fn(*const Shader, c_int) -> *const c_char,
+    get_param_help: extern "C" fn(*const Shader, c_int) -> *const c_char,
+    get_param_type: extern "C" fn(*const Shader, c_int) -> c_int,
+    get_param_default: extern "C" fn(*const Shader, c_int) -> *const c_char,
+    compute_modulation_flags: extern "C" fn(*const Shader, Vars, *const c_void) -> c_int,
+    needs_power_of_two_frame_buffer_texture: extern "C" fn(*const Shader, Vars, bool) -> bool,
+    needs_full_frame_buffer_texture: extern "C" fn(*const Shader, Vars, bool) -> bool,
+    is_translucent: extern "C" fn(*const Shader, Vars) -> bool,
+    get_param_flags: extern "C" fn(*const Shader, c_int) -> c_int,
+    get_flags: extern "C" fn(*const Shader) -> c_int,
+    get_software_vertex_shader: extern "C" fn(*const Shader) -> usize,
+    // The three protected virtuals of the engine's shader base class; never called from
+    // outside the shader, present so the table has the same length.
+    on_init_shader_params: extern "C" fn(*const Shader),
+    on_init_shader_instance: extern "C" fn(*const Shader),
+    on_draw_elements: extern "C" fn(*const Shader),
+}
+
+/// An `IShader`: a vtable pointer followed by the software vertex shader field (`[this+8]`).
+#[repr(C)]
+pub(crate) struct Shader {
+    vtable: &'static Vtable,
+    software_vertex_shader: usize,
+}
+
+static VTABLE: Vtable = Vtable {
+    get_name,
+    get_fallback_shader,
+    get_num_params,
+    init_shader_params,
+    init_shader_instance,
+    draw_elements,
+    get_param_name,
+    get_param_help,
+    get_param_type,
+    get_param_default,
+    compute_modulation_flags,
+    needs_power_of_two_frame_buffer_texture: needs_no_frame_buffer_texture,
+    needs_full_frame_buffer_texture: needs_no_frame_buffer_texture,
+    is_translucent,
+    get_param_flags,
+    get_flags,
+    get_software_vertex_shader,
+    on_init_shader_params: unused,
+    on_init_shader_instance: unused,
+    on_draw_elements: unused,
+};
+
+static SHADER: Shader = Shader {
+    vtable: &VTABLE,
+    software_vertex_shader: 0,
+};
+
+/// Number of shaders this DLL registers.
+pub(crate) const fn count() -> c_int {
+    1
+}
+
+/// The shader at `index`, or null.
+pub(crate) fn get(index: c_int) -> *const Shader {
+    if index == 0 {
+        &raw const SHADER
+    } else {
+        std::ptr::null()
+    }
+}
+
+fn param_at(index: c_int) -> Option<&'static Param> {
+    usize::try_from(index).ok().and_then(|i| BASE_PARAMS.get(i))
+}
+
+extern "C" fn get_name(_: *const Shader) -> *const c_char {
+    NAME.as_ptr()
+}
+
+extern "C" fn get_fallback_shader(_: *const Shader, _: Vars) -> *const c_char {
+    std::ptr::null()
+}
+
+extern "C" fn get_num_params(_: *const Shader) -> c_int {
+    BASE_PARAMS.len() as c_int
+}
+
+extern "C" fn init_shader_params(_: *const Shader, _: Vars, _: *const c_char) {}
+
+extern "C" fn init_shader_instance(
+    _: *const Shader,
+    _: Vars,
+    _: *const c_void,
+    _: *const c_char,
+    _: *const c_char,
+) {
+}
+
+/// Draws nothing: this milestone only proves registration.
+extern "C" fn draw_elements(
+    _: *const Shader,
+    _: Vars,
+    _: c_int,
+    _: *const c_void,
+    _: *const c_void,
+    _: c_int,
+    _: *mut *mut c_void,
+) {
+}
+
+extern "C" fn get_param_name(_: *const Shader, index: c_int) -> *const c_char {
+    param_at(index).map_or(std::ptr::null(), |p| p.name.as_ptr())
+}
+
+extern "C" fn get_param_help(_: *const Shader, index: c_int) -> *const c_char {
+    param_at(index).map_or(std::ptr::null(), |p| p.help.as_ptr())
+}
+
+extern "C" fn get_param_type(_: *const Shader, index: c_int) -> c_int {
+    param_at(index).map_or(0, |p| p.kind)
+}
+
+extern "C" fn get_param_default(_: *const Shader, index: c_int) -> *const c_char {
+    param_at(index)
+        .and_then(|p| p.default)
+        .map_or(std::ptr::null(), CStr::as_ptr)
+}
+
+extern "C" fn get_param_flags(_: *const Shader, index: c_int) -> c_int {
+    param_at(index).map_or(0, |p| p.flags)
+}
+
+extern "C" fn compute_modulation_flags(_: *const Shader, _: Vars, _: *const c_void) -> c_int {
+    0
+}
+
+extern "C" fn needs_no_frame_buffer_texture(_: *const Shader, _: Vars, _: bool) -> bool {
+    false
+}
+
+extern "C" fn is_translucent(_: *const Shader, params: Vars) -> bool {
+    if params.is_null() {
+        return false;
+    }
+    // SAFETY: the engine passes its parameter array, whose element 0 is the `$flags`
+    // variable (the game's own `IsTranslucent` reads it the same way).
+    let flags_var = unsafe { params.read() };
+    // SAFETY: a non-null element points at a live `IMaterialVar`, whose integer value is
+    // at the offset `MaterialVar` declares.
+    let Some(flags_var) = (unsafe { flags_var.as_ref() }) else {
+        return false;
+    };
+    let flags = flags_var.int_value;
+    flags & FLAG_TRANSLUCENT != 0
+}
+
+extern "C" fn get_flags(_: *const Shader) -> c_int {
+    0
+}
+
+extern "C" fn get_software_vertex_shader(this: *const Shader) -> usize {
+    // SAFETY: `this` is the shader the engine called through, one of ours.
+    unsafe { (*this).software_vertex_shader }
+}
+
+extern "C" fn unused(_: *const Shader) {}

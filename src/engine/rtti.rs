@@ -53,7 +53,10 @@ pub fn locator_of<'a>(image: &Image<'a>, vtable_rva: u32) -> Option<Locator<'a>>
         return None;
     }
     let type_descriptor = image.u32_at(locator + 12)?;
-    let name = image.cstr_at(type_descriptor.checked_add(TYPE_DESCRIPTOR_NAME_OFFSET)?, MAX_NAME)?;
+    let name = image.cstr_at(
+        type_descriptor.checked_add(TYPE_DESCRIPTOR_NAME_OFFSET)?,
+        MAX_NAME,
+    )?;
     Some(Locator {
         rva: locator,
         subobject_offset: image.u32_at(locator + 4)?,
@@ -71,7 +74,11 @@ pub fn find_vtables(image: &Image<'_>, class_name: &[u8]) -> Vec<VTable> {
 
     // Type descriptors of that exact name.
     let descriptors: Vec<u32> = memchr::memmem::find_iter(image.bytes(), &with_nul)
-        .filter_map(|hit| u32::try_from(hit).ok()?.checked_sub(TYPE_DESCRIPTOR_NAME_OFFSET))
+        .filter_map(|hit| {
+            u32::try_from(hit)
+                .ok()?
+                .checked_sub(TYPE_DESCRIPTOR_NAME_OFFSET)
+        })
         .collect();
 
     let mut tables = Vec::new();
@@ -95,7 +102,11 @@ pub fn find_vtables(image: &Image<'_>, class_name: &[u8]) -> Vec<VTable> {
                     continue;
                 };
                 if !image.is_code(slot) && image.section_at(slot).is_some() {
-                    tables.push(VTable { rva: slot + 8, locator, subobject_offset });
+                    tables.push(VTable {
+                        rva: slot + 8,
+                        locator,
+                        subobject_offset,
+                    });
                 }
             }
         }

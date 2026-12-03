@@ -26,7 +26,10 @@ impl fmt::Display for ImageError {
         match self {
             Self::Headers(e) => write!(f, "not a valid 64-bit PE image: {e}"),
             Self::Truncated { wanted, have } => {
-                write!(f, "image is {wanted:#x} bytes but only {have:#x} were provided")
+                write!(
+                    f,
+                    "image is {wanted:#x} bytes but only {have:#x} were provided"
+                )
             }
         }
     }
@@ -68,7 +71,11 @@ impl Section {
     /// The name without its NUL padding.
     #[must_use]
     pub fn name_str(&self) -> &str {
-        let end = self.name.iter().position(|&b| b == 0).unwrap_or(self.name.len());
+        let end = self
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.name.len());
         std::str::from_utf8(self.name.get(..end).unwrap_or_default()).unwrap_or("?")
     }
 
@@ -97,9 +104,40 @@ impl<'a> Image<'a> {
     pub fn new(data: &'a [u8], base: u64) -> Result<Self, ImageError> {
         let (sections, exception_dir, size_of_image) = parse_headers(data)?;
         if data.len() < size_of_image {
-            return Err(ImageError::Truncated { wanted: size_of_image, have: data.len() });
+            return Err(ImageError::Truncated {
+                wanted: size_of_image,
+                have: data.len(),
+            });
         }
-        Ok(Self { data, base, sections, exception_dir })
+        Ok(Self {
+            data,
+            base,
+            sections,
+            exception_dir,
+        })
+    }
+
+    /// Views a module that is loaded in this process.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the headers are not a valid 64-bit PE.
+    ///
+    /// # Safety
+    ///
+    /// `module` must be the base address of a loaded PE image that stays loaded (and is not
+    /// unmapped) for the whole `'static` lifetime of the result: it is never unloaded in this
+    /// process while the module's code can still be running, which holds for the engine's
+    /// own DLLs.
+    pub unsafe fn from_loaded_module(module: *const u8) -> Result<Image<'static>, ImageError> {
+        /// Headers always fit in the first page of a loaded image.
+        const HEADER_PAGE: usize = 0x1000;
+        // SAFETY: the first page of a loaded image is always mapped and readable.
+        let headers = unsafe { std::slice::from_raw_parts(module, HEADER_PAGE) };
+        let (_, _, size_of_image) = parse_headers(headers)?;
+        // SAFETY: a loaded image is mapped for `SizeOfImage` bytes, all of them readable.
+        let data = unsafe { std::slice::from_raw_parts(module, size_of_image) };
+        Image::new(data, module as u64)
     }
 
     /// The address RVA 0 has.
@@ -177,7 +215,10 @@ impl<'a> Image<'a> {
     }
 }
 
-fn parse_headers(data: &[u8]) -> Result<(Vec<Section>, Option<(u32, u32)>, usize), ImageError> {
+/// Sections, the exception directory (RVA, size) and `SizeOfImage`.
+type Headers = (Vec<Section>, Option<(u32, u32)>, usize);
+
+fn parse_headers(data: &[u8]) -> Result<Headers, ImageError> {
     let dos = ImageDosHeader::parse(data).map_err(ImageError::Headers)?;
     let mut offset = dos.nt_headers_offset().into();
     let (nt, directories) =
@@ -194,8 +235,27 @@ fn parse_headers(data: &[u8]) -> Result<(Vec<Section>, Option<(u32, u32)>, usize
         .collect();
     let exception_dir = directories
         .get(IMAGE_DIRECTORY_ENTRY_EXCEPTION)
-        .map(|d| (d.virtual_address.get(object::LittleEndian), d.size.get(object::LittleEndian)))
+        .map(|d| {
+            (
+                d.virtual_address.get(object::LittleEndian),
+                d.size.get(object::LittleEndian),
+            )
+        })
         .filter(|&(rva, size)| rva != 0 && size != 0);
     let size_of_image = usize::try_from(nt.optional_header().size_of_image()).unwrap_or(usize::MAX);
     Ok((sections, exception_dir, size_of_image))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Image, ImageError};
+
+    #[test]
+    fn rejects_data_that_is_not_a_pe_image() {
+        assert!(matches!(
+            Image::new(&[0; 64], 0),
+            Err(ImageError::Headers(_))
+        ));
+        assert!(matches!(Image::new(b"MZ", 0), Err(ImageError::Headers(_))));
+    }
 }

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Margen67
+//! The `ShaderDLL004` object the engine asks this DLL for.
+//!
+//! Layout and call order verified against the game's own shader DLL (see
+//! `docs/reverse-engineering/shader-registration.md`): the primary vtable has six slots and
+//! the engine calls slot 0 with `(factory, false)`, then `ShaderCount`/`GetShader`.
+
+use std::ffi::{CStr, c_char, c_int, c_void};
+
+use crate::shader::{self, Shader};
+
+const INTERFACE_NAME: &[u8] = b"ShaderDLL004";
+
+#[repr(C)]
+struct Vtable {
+    connect: extern "C" fn(*mut ShaderDll, *const c_void, bool) -> bool,
+    disconnect: extern "C" fn(*mut ShaderDll, bool),
+    shader_count: extern "C" fn(*const ShaderDll) -> c_int,
+    get_shader: extern "C" fn(*mut ShaderDll, c_int) -> *const Shader,
+    /// `Connect(factory)`: the engine's other connect entry point; forwards to slot 0.
+    connect_simple: extern "C" fn(*mut ShaderDll, *const c_void) -> bool,
+    /// `Disconnect()`: forwards to slot 1.
+    disconnect_simple: extern "C" fn(*mut ShaderDll),
+}
+
+#[repr(C)]
+struct ShaderDll {
+    vtable: &'static Vtable,
+}
+
+static VTABLE: Vtable = Vtable {
+    connect,
+    disconnect,
+    shader_count,
+    get_shader,
+    connect_simple,
+    disconnect_simple,
+};
+
+static DLL: ShaderDll = ShaderDll { vtable: &VTABLE };
+
+extern "C" fn connect(
+    _this: *mut ShaderDll,
+    _factory: *const c_void,
+    is_material_system: bool,
+) -> bool {
+    crate::log::info(&format!(
+        "shader DLL connected (is_material_system = {is_material_system})"
+    ));
+    true
+}
+
+extern "C" fn disconnect(_this: *mut ShaderDll, _is_material_system: bool) {}
+
+extern "C" fn shader_count(_this: *const ShaderDll) -> c_int {
+    shader::count()
+}
+
+extern "C" fn get_shader(_this: *mut ShaderDll, index: c_int) -> *const Shader {
+    shader::get(index)
+}
+
+extern "C" fn connect_simple(this: *mut ShaderDll, factory: *const c_void) -> bool {
+    connect(this, factory, false)
+}
+
+extern "C" fn disconnect_simple(this: *mut ShaderDll) {
+    disconnect(this, false);
+}
+
+/// Implements `CreateInterface`.
+///
+/// # Safety
+///
+/// `name` must be a valid NUL-terminated string and `return_code` null or writable.
+pub(crate) unsafe fn create_interface(name: *const c_char, return_code: *mut c_int) -> *mut c_void {
+    // SAFETY: guaranteed by the caller.
+    let requested = unsafe { CStr::from_ptr(name) }.to_bytes();
+    let found = requested == INTERFACE_NAME;
+    if !return_code.is_null() {
+        // SAFETY: non-null and writable per the caller's contract.
+        unsafe {
+            return_code.write(c_int::from(!found));
+        }
+    }
+    if found {
+        // The engine only calls through the vtable and never writes the object.
+        (&raw const DLL).cast_mut().cast()
+    } else {
+        std::ptr::null_mut()
+    }
+}

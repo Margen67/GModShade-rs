@@ -17,7 +17,9 @@ fn main() {
     let from_env = std::env::var("GITHUB_SHA")
         .ok()
         .and_then(|s| s.get(..10).map(str::to_owned));
-    let build = from_git.or(from_env).unwrap_or_else(|| "unknown".to_owned());
+    let build = from_git
+        .or(from_env)
+        .unwrap_or_else(|| "unknown".to_owned());
     println!("cargo:rustc-env=GMODSHADE_BUILD={build}");
     println!("cargo:rerun-if-changed=.git/HEAD");
     println!("cargo:rerun-if-changed=.git/refs/heads");

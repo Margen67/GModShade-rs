@@ -14,7 +14,9 @@ use crate::engine::unwind::FunctionTable;
 pub fn find_cstrings(image: &Image<'_>, needle: &[u8]) -> Vec<u32> {
     let mut found = Vec::new();
     for hit in memchr::memmem::find_iter(image.bytes(), needle) {
-        let Ok(rva) = u32::try_from(hit) else { continue };
+        let Ok(rva) = u32::try_from(hit) else {
+            continue;
+        };
         if image.is_code(rva) || image.section_at(rva).is_none() {
             continue;
         }
@@ -27,9 +29,10 @@ pub fn find_cstrings(image: &Image<'_>, needle: &[u8]) -> Vec<u32> {
     found
 }
 
-/// RVAs of every instruction that has a RIP-relative memory operand addressing `target`
-/// (an RVA). Only code inside functions known to the unwind tables is decoded, so bytes
-/// of data embedded in code cannot produce false matches.
+/// RVAs of every instruction with a RIP-relative memory operand addressing `target` (an RVA).
+///
+/// Only code inside functions known to the unwind tables is decoded, so bytes of data
+/// embedded in code cannot produce false matches.
 #[must_use]
 pub fn find_rip_references(
     image: &Image<'_>,
@@ -50,10 +53,9 @@ pub fn find_rip_references(
             if !instruction.is_invalid()
                 && instruction.is_ip_rel_memory_operand()
                 && instruction.ip_rel_memory_address() == target_address
+                && let Some(rva) = image.rva_of(instruction.ip())
             {
-                if let Some(rva) = image.rva_of(instruction.ip()) {
-                    found.push(rva);
-                }
+                found.push(rva);
             }
         }
     }

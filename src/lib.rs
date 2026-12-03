@@ -14,9 +14,10 @@
 //! Only the analysis code in [`engine`] is platform independent; everything that touches
 //! the running game is Windows-only.
 
-use std::ffi::{c_char, c_int, c_void};
-
 pub mod engine;
+
+#[cfg(windows)]
+use std::ffi::{c_char, c_int, c_void};
 
 #[cfg(windows)]
 mod entry;
@@ -30,17 +31,24 @@ mod shader_dll;
 /// The build identifier: the Git commit the module was built from.
 pub const BUILD: &str = env!("GMODSHADE_BUILD");
 
-/// The engine's interface factory (`CreateInterface`): returns the interface called `name`,
-/// or null, and stores 0 (`IFACE_OK`) or 1 (`IFACE_FAILED`) in `*return_code` if it is not
-/// null. The engine asks for `ShaderDLL004`.
+/// The engine's interface factory (`CreateInterface`).
+///
+/// Returns the interface called `name`, or null, and stores 0 (`IFACE_OK`) or 1
+/// (`IFACE_FAILED`) in `*return_code` if it is not null. The engine asks for `ShaderDLL004`.
 ///
 /// # Safety
 ///
 /// `name` must be a valid NUL-terminated string and `return_code` null or writable.
 #[cfg(windows)]
-#[allow(non_snake_case, reason = "the engine looks this export up by exactly this name")]
+#[allow(
+    non_snake_case,
+    reason = "the engine looks this export up by exactly this name"
+)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn CreateInterface(name: *const c_char, return_code: *mut c_int) -> *mut c_void {
+pub unsafe extern "C" fn CreateInterface(
+    name: *const c_char,
+    return_code: *mut c_int,
+) -> *mut c_void {
     // SAFETY: forwarded from this function's own contract.
     unsafe { shader_dll::create_interface(name, return_code) }
 }

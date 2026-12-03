@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  POWERSHELL_TELEMETRY_OPTOUT: 1
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@master
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Build (portable release, as CI/release builds do)
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v2
+        run: cargo build --locked --release
+
+  deny:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: EmbarkStudios/cargo-deny-action@main
+        with:
+          command: check
+
+  unused-dependencies:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: bnjbvr/cargo-machete@main
+
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: raven-actions/actionlint@main
+
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@main
+      - name: PSScriptAnalyzer
+        run: |-
+          if (!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+              Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          }
+          $results = Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
+          $results | Format-Table -AutoSize
+          if ($results) { exit 1 }
