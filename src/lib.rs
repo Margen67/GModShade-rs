@@ -20,6 +20,8 @@ pub mod engine;
 use std::ffi::{c_char, c_int, c_void};
 
 #[cfg(windows)]
+mod api;
+#[cfg(windows)]
 mod entry;
 #[cfg(windows)]
 mod log;

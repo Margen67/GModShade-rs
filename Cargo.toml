@@ -70,7 +70,6 @@ nursery = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "warn"
 missing_safety_doc = "warn"
-multiple_unsafe_ops_per_block = "warn"
 unnecessary_safety_comment = "warn"
 unnecessary_safety_doc = "warn"
 as_underscore = "warn"

@@ -20,12 +20,16 @@ Details and evidence: [docs/reverse-engineering/shader-registration.md](../docs/
 
 ## Currently implemented
 
-- One shader, `GModShade_Test`, that registers and draws nothing (milestone: registration only).
-- The signature-free resolver for the engine's `LoadShaderDLL` (tested against the real
-  `materialsystem.dll`, not against a running game).
+- Shader `GModShade_Test`. **Confirmed in game (user report):** the engine loads `game_shader_dx9.dll` at start-up
+  and finds the shader (`No render states in shader "GModShade_Test"` was printed by the engine itself, from the
+  first build that drew nothing).
+- Its draw path (declares a vertex format, takes a snapshot, binds `$basetexture`, draws) using the game's own
+  compiled `g_premultiplied` shaders. **Written, not yet tested in game.**
+- The signature-free resolver for the engine's `LoadShaderDLL` (tested against the real `materialsystem.dll`
+  statically; the run-time loading path has not been exercised in game).
 
-Not implemented: drawing, HLSL/VCS, lighting, decals, Lua API, VMT parameters. Nothing is documented as
-working until it has been tested.
+Not implemented: own HLSL/VCS, lighting, decals, Lua API, VMT parameters. Nothing is documented as working until it has
+been tested.
 
 ## Installation (developer builds)
 
@@ -34,11 +38,15 @@ folder; pass `-GmodDir` otherwise). Release zips from CI unpack into the `garrys
 
 ## Testing the proof of concept
 
-1. Install, start Garry's Mod (`dev` branch, 64-bit), open the console. You should see `[GModShade-rs <hash>] shader DLL connected`.
-2. In a map, run this single line (the console splits commands at `;`, so it must not contain one):
-   `lua_run_cl print(Material("gmodshade/test"):GetShader(), Material("gmodshade/test"):IsError())`
-   Expected: `GModShade_Test false`. If the console refuses `lua_run_cl`, run `sv_allowcslua 1` first (it needs a local/singleplayer game or `sv_cheats`).
-3. Please report the console output either way.
+The console splits commands at `;`, so each line below is a single command.
+
+1. Install, start Garry's Mod (`dev`, 64-bit). Optional: `lua_run_cl require("gmodshade")` prints a banner in the console.
+2. Check registration: `lua_run_cl print(Material("gmodshade/test"):GetShader(), Material("gmodshade/test"):IsError())`
+   Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
+3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
+   `lua_run player.GetByID(1):GetEyeTrace().Entity:SetMaterial("gmodshade/test")`
+   Expected: the prop is drawn textured with `dev/dev_measuregeneric01`. A crash or a missing/black prop is also useful to hear about.
+4. Please report the console output either way.
 
 ## Building
 
@@ -47,7 +55,7 @@ Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/r
 
 ## Known limitations / troubleshooting
 
-- The shader draws nothing yet.
+- The shader reuses stock `g_premultiplied` shaders; it has no HLSL of its own yet.
 - Run-time loading assumes the DLL is installed in `GAMEBIN`; unverified in game.
 - No unloading: the engine keeps pointers into the shader DLL, so it is never unloaded.
 

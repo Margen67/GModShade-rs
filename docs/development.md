@@ -11,7 +11,7 @@ cargo-machete, actionlint and PSScriptAnalyzer all run in CI. Tests that need th
 Clippy `all`, `pedantic`, `nursery`, `cargo` and rustc's `rust_2018_idioms`/`future_incompatible` are on, plus selected
 restriction lints (unsafe documentation, `unwrap`/`expect`/`panic`/indexing). Disabled on purpose (see `Cargo.toml`):
 `cast_*` (x86-64 only, fixed verified layouts), `missing_const_for_fn` (vtable entries), `redundant_pub_crate`
-(conflicts with `unreachable_pub`). `tests_outside_test_module` is not enabled because it flags integration tests.
+(conflicts with `unreachable_pub`). `tests_outside_test_module` and `multiple_unsafe_ops_per_block` are not enabled: the first flags integration tests, the second forces one `unsafe` block per engine call, which hides the single safety argument a group of related vtable calls shares (every block still needs its own `// SAFETY:` comment).
 
 ## Formatting
 

@@ -40,14 +40,29 @@ static VTABLE: Vtable = Vtable {
 
 static DLL: ShaderDll = ShaderDll { vtable: &VTABLE };
 
+/// `CreateInterface`-style factory the engine passes to `Connect`.
+type Factory = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut c_void;
+
 extern "C" fn connect(
     _this: *mut ShaderDll,
-    _factory: *const c_void,
+    factory: *const c_void,
     is_material_system: bool,
 ) -> bool {
     crate::log::info(&format!(
         "shader DLL connected (is_material_system = {is_material_system})"
     ));
+    if factory.is_null() {
+        return false;
+    }
+    // SAFETY: the engine passes its interface factory, which has this signature.
+    let factory: Factory = unsafe { std::mem::transmute(factory) };
+    // SAFETY: valid NUL-terminated name; a null return-code pointer is allowed.
+    let system = unsafe { factory(c"ShaderSystem002".as_ptr(), std::ptr::null_mut()) };
+    if system.is_null() {
+        crate::log::info("the engine has no ShaderSystem002; the shader cannot draw");
+        return false;
+    }
+    crate::api::set_shader_system(system);
     true
 }
 

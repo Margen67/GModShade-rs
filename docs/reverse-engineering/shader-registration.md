@@ -43,6 +43,20 @@ are evidence only; the code finds everything by string, RTTI and unwind tables.
   header version check (5 and 6 handled; expected value not yet extracted). shaderapidx9 still imports `d3dx9_42.dll` (D3DXCompileShader).
   Shadow/dynamic API slot indices beyond these are NOT verified (they differ from my memory of the SDK by 2 after slot 16).
 
+## Draw sequence of a stock shader (static) and in-game confirmation
+
+In game, `Material("gmodshade/test"):GetShader()` with the no-op shader printed `No render states in shader "GModShade_Test"`
+and then used `Wireframe`: registration through `game_shader_dx9.dll` works, and a shader that never calls
+`TakeSnapshot` is treated as having no render states (so the engine falls back).
+
+`g_premultiplied` (`OnDrawElements`): snapshot pass (shadow != null): shadow slot 22 `VertexShaderVertexFormat(1, 1, null, 0)`,
+23 `SetVertexShader("g_premultiplied_vs20", 0)`, 24 `SetPixelShader("..._ps20", 0)`, slots 15/16 blend, then
+`ShaderSystem->TakeSnapshot()` (via the game's `Draw`). Dynamic pass (api != null): bind helper, `api` slot 40 with 0,
+then `ShaderSystem->DrawSnapshot(true)`. `ShaderSystem002` has 7 slots: 2 `BindTexture(sampler, ITexture*, frame)`,
+3 `TakeSnapshot()`, 4 `DrawSnapshot(bool)` (others not used). The bind helper calls `IMaterialVar` slot 0 (`GetTextureValue`).
+The factory passed to `Connect` returns `ShaderSystem002`. Slot 40 is inferred (called once by every stock shader; shaders
+with a second index also call 41). Implemented in `src/api.rs`; not yet tested in game.
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID

@@ -84,6 +84,11 @@ static BASE_PARAMS: [Param; 13] = [
     ),
 ];
 
+/// `VERTEX_POSITION`: the first vertex-format flag; `g_premultiplied` requests exactly this.
+const VERTEX_POSITION: c_int = 1;
+/// Index of `$basetexture` in the parameter array (see `BASE_PARAMS`).
+const BASE_TEXTURE_PARAM: usize = 6;
+
 /// `MATERIAL_VAR_TRANSLUCENT`, bit 21 of `$flags`.
 const FLAG_TRANSLUCENT: c_int = 1 << 21;
 
@@ -210,16 +215,39 @@ extern "C" fn init_shader_instance(
 ) {
 }
 
-/// Draws nothing: this milestone only proves registration.
+/// Draws with the game's own compiled `g_premultiplied` shaders: this proves that geometry
+/// renders through a shader registered by this DLL, before it has `.vcs` files of its own.
+///
+/// The snapshot pass (non-null `shadow`) declares the vertex format and shaders and takes the
+/// snapshot; the dynamic pass (non-null `api`) binds `$basetexture` and issues the draw.
 extern "C" fn draw_elements(
     _: *const Shader,
-    _: Vars,
+    params: Vars,
     _: c_int,
-    _: *const c_void,
-    _: *const c_void,
+    shadow: *const c_void,
+    api: *const c_void,
     _: c_int,
     _: *mut *mut c_void,
 ) {
+    if !shadow.is_null() {
+        // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
+        // snapshot pass, as `shadow` is only non-null there.
+        unsafe {
+            crate::api::vertex_format(shadow, VERTEX_POSITION, 1, std::ptr::null(), 0);
+            crate::api::set_vertex_shader(shadow, c"g_premultiplied_vs20", 0);
+            crate::api::set_pixel_shader(shadow, c"g_premultiplied_ps20", 0);
+            crate::api::take_snapshot();
+        }
+    }
+    if !api.is_null() {
+        // SAFETY: `api` is the engine's `IShaderDynamicAPI`, non-null only in the dynamic
+        // pass; `params` is this material's parameter array, whose `$basetexture` is index 6.
+        unsafe {
+            crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
+            crate::api::set_vertex_shader_index(api, 0);
+            crate::api::draw_snapshot();
+        }
+    }
 }
 
 extern "C" fn get_param_name(_: *const Shader, index: c_int) -> *const c_char {
