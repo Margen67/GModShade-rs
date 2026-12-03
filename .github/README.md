@@ -35,8 +35,9 @@ folder; pass `-GmodDir` otherwise). Release zips from CI unpack into the `garrys
 ## Testing the proof of concept
 
 1. Install, start Garry's Mod (`dev` branch, 64-bit), open the console. You should see `[GModShade-rs <hash>] shader DLL connected`.
-2. In a map, run `lua_run_cl local m = Material("gmodshade/test"); print(m:GetShader(), m:IsError())`.
-   Expected: `GModShade_Test false`.
+2. In a map, run this single line (the console splits commands at `;`, so it must not contain one):
+   `lua_run_cl print(Material("gmodshade/test"):GetShader(), Material("gmodshade/test"):IsError())`
+   Expected: `GModShade_Test false`. If the console refuses `lua_run_cl`, run `sv_allowcslua 1` first (it needs a local/singleplayer game or `sv_cheats`).
 3. Please report the console output either way.
 
 ## Building
