@@ -7,7 +7,7 @@
 | `engine` analysis (PE, unwind chunks, xrefs, RTTI, `LoadShaderDLL` resolver) | unit + integration tested against the real `materialsystem.dll` on Linux (static) |
 | Windows modules (`CreateInterface`, `ShaderDLL004` object, `GModShade_Test` shader, entry) | type-checked and linted with `cfg(windows)` faked on Linux; **not built for Windows, not run** |
 | Registration via `game_shader_dx9.dll` | **confirmed in game** (engine found `GModShade_Test`) |
-| Draw path (`g_premultiplied` reuse) | written (`src/api.rs`, `src/shader.rs`); **untested in game** |
+| Draw path (`g_premultiplied` reuse, vertex format `0x401`) | **confirmed in game** on brushes and props (test material `gmodshade/test`); blending/constants not yet controlled (props can look transparent or opaque) |
 | Run-time loading through `LoadShaderDLL`; startup log lines | untested / not seen (startup `Msg` output may be lost before the console exists) |
 
 Static findings and the open questions: `reverse-engineering/shader-registration.md`.
@@ -15,5 +15,5 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 ## Next
 
 1. Run `scripts/install-local.ps1` on the real machine.
-2. In-game test of the proof of concept (steps in the README).
-3. Extract the `.vcs` format; verify `IShaderShadow`/`IShaderDynamicAPI` slots; draw geometry.
+2. Identify the render-state calls the stock shader makes (see RE notes) and set blending/constants explicitly.
+3. Extract the `.vcs` format; verify `IShaderShadow`/`IShaderDynamicAPI` slots; own shaders.

@@ -2,7 +2,7 @@
 
 Native custom material shaders for Garry's Mod, as a Rust binary module.
 
-**Status: early proof of concept. Nothing in this repository has been tested in game yet.**
+**Status: early proof of concept. Shader registration and drawing a textured test material on brushes and props are confirmed in game; everything else is untested or not written.**
 See [docs/STATUS.md](../docs/STATUS.md) for exactly what exists and what has been verified.
 
 ## Supported platforms
