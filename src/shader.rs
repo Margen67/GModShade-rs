@@ -228,6 +228,16 @@ extern "C" fn init_shader_instance(
     crate::log::info("InitShaderInstance ran for a GModShade_Test material");
 }
 
+/// The vertex format flags the snapshot declares: `VERTEX_POSITION` unless the debugging
+/// variable `GMODSHADE_VERTEX_FORMAT` (hexadecimal, optional `0x`) overrides it, which lets the
+/// formats the engine accepts for models be tried without rebuilding.
+fn vertex_format_flags() -> c_int {
+    std::env::var("GMODSHADE_VERTEX_FORMAT")
+        .ok()
+        .and_then(|text| c_int::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok())
+        .unwrap_or(VERTEX_POSITION)
+}
+
 /// Draws with the game's own compiled `g_premultiplied` shaders: this proves that geometry
 /// renders through a shader registered by this DLL, before it has `.vcs` files of its own.
 ///
@@ -236,17 +246,21 @@ extern "C" fn init_shader_instance(
 extern "C" fn draw_elements(
     _: *const Shader,
     params: Vars,
-    _: c_int,
+    modulation_flags: c_int,
     shadow: *const c_void,
     api: *const c_void,
-    _: c_int,
+    vertex_compression: c_int,
     _: *mut *mut c_void,
 ) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
     static DRAWS: AtomicU32 = AtomicU32::new(0);
     if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
-        crate::log::info("DrawElements: snapshot pass");
+        crate::log::info(&format!(
+            "DrawElements: snapshot pass (modulation flags {modulation_flags:#x}, \
+             vertex compression {vertex_compression:#x}, vertex format {:#x})",
+            vertex_format_flags()
+        ));
     }
     if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
         crate::log::info("DrawElements: dynamic pass");
@@ -255,7 +269,7 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
-            crate::api::vertex_format(shadow, VERTEX_POSITION, 1, std::ptr::null(), 0);
+            crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"g_premultiplied_vs20", 0);
             crate::api::set_pixel_shader(shadow, c"g_premultiplied_ps20", 0);
             crate::api::take_snapshot();

@@ -45,7 +45,7 @@ The console splits commands at `;`, so each line below is a single command.
    Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
 3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
    `lua_run player.GetByID(1):GetEyeTrace().Entity:SetMaterial("gmodshade/test")`
-   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). Expected: the prop is drawn textured with `dev/dev_measuregeneric01`. A crash or a missing/black prop is also useful to hear about.
+   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aid: the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn textured with `dev/dev_measuregeneric01`. A crash or a missing/black prop is also useful to hear about.
 4. Please report the console output either way.
 
 ## Building
