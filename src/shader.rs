@@ -244,9 +244,10 @@ fn vertex_format_flags() -> c_int {
         .unwrap_or(DEFAULT_VERTEX_FORMAT)
 }
 
-/// Pixel shader constant `c0` of the test shader: a visible tint, so that drawing through this
-/// project's own shader (and setting its constant) can be told from the stock look.
-const TINT: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
+/// Pixel shader constants of the test shader: `c0` scales the texture and `c1` is added, so the
+/// result is a dimmed texture with a strong blue cast, which no stock look resembles.
+const SCALE: [f32; 4] = [0.25, 0.25, 0.25, 1.0];
+const OFFSET: [f32; 4] = [0.0, 0.0, 0.6, 0.0];
 
 /// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
 /// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
@@ -290,7 +291,8 @@ extern "C" fn draw_elements(
         // SAFETY: `api` is the engine's `IShaderDynamicAPI`, non-null only in the dynamic
         // pass; `params` is this material's parameter array, whose `$basetexture` is index 6.
         unsafe {
-            crate::api::set_pixel_shader_constant(api, 0, &TINT);
+            crate::api::set_pixel_shader_constant(api, 0, &SCALE);
+            crate::api::set_pixel_shader_constant(api, 1, &OFFSET);
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
             crate::api::set_vertex_shader_index(api, 0);
             crate::api::draw_snapshot();

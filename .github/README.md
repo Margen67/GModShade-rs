@@ -45,7 +45,7 @@ The console splits commands at `;`, so each line below is a single command.
    Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
 3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
    `lua_run player.GetByID(1):GetEyeTrace().Entity:SetMaterial("gmodshade/test")`
-   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aid: the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01` tinted red-orange (the tint is set by this project's own pixel shader). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
+   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aid: the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01` dimmed with a strong blue cast (set by this project's own pixel shader and two constants it is given each draw). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
 4. Please report the console output either way.
 
 ## Building
