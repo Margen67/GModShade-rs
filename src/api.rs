@@ -18,6 +18,25 @@ const SHADOW_SET_VERTEX_SHADER: usize = 23;
 /// `IShaderShadow::SetPixelShader(name, staticIndex)`. Evidence: slot 24 is passed
 /// `"g_premultiplied_ps20"`.
 const SHADOW_SET_PIXEL_SHADER: usize = 24;
+// The render-state slots below mirror the stock `g_premultiplied` snapshot sequence (game shader
+// DLL, draw function at RVA 0x4e10) and were checked against `CShaderShadowDX8`'s own code in
+// `shaderapidx9.dll`: each writes one field of the shadow state, as noted. The method *names*
+// are inferred from the field written and the stock call arguments, not read from a header.
+/// Slot 2: clears or sets bit 0 of the flag byte at `+0x268`; the reset routine (slot 0) calls it
+/// with 1 and `g_premultiplied` with 0. Inferred: `EnableDepthWrites`.
+const SHADOW_ENABLE_DEPTH_WRITES: usize = 2;
+/// Slot 15: bit 6 of the flag byte at `+0x268`; stock passes 1. Inferred: `EnableBlending`.
+const SHADOW_ENABLE_BLENDING: usize = 15;
+/// Slot 16: stores two converted factors at `+0x24`/`+0x28`; stock passes (1, 5). Inferred:
+/// `BlendFunc(src, dst)`.
+const SHADOW_BLEND_FUNC: usize = 16;
+/// Slot 31: bit 0 of `+0x518 + sampler`; stock passes (0, 1). Inferred: `EnableTexture`.
+const SHADOW_ENABLE_TEXTURE: usize = 31;
+/// Slot 42: bit 3 of the flag byte at `+0x269`; stock passes 1. Inferred: separate-alpha enable.
+const SHADOW_ENABLE_ALPHA_BLENDING: usize = 42;
+/// Slot 43: two converted factors at `+0x30`/`+0x34`; stock passes (4, 5). Inferred: alpha blend
+/// function.
+const SHADOW_ALPHA_BLEND_FUNC: usize = 43;
 /// `IShaderDynamicAPI::SetVertexShaderIndex(i)`. Inferred: the only dynamic-state call that
 /// every stock shader makes (slot 40); shaders with a second index also call slot 41.
 const API_SET_VERTEX_SHADER_INDEX: usize = 40;
@@ -98,6 +117,56 @@ pub(crate) unsafe fn vertex_format(
             tex_coord_dims,
             user_data_size,
         );
+    }
+}
+
+/// Sets a boolean shadow-state slot (see the slot constants for evidence).
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow` and `slot` one of the boolean-flag slots above.
+unsafe fn shadow_flag(shadow: *const c_void, slot: usize, value: bool) {
+    // SAFETY: the slot takes one boolean (per the caller).
+    let function: unsafe extern "C" fn(*const c_void, bool) = unsafe { method(shadow, slot) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        function(shadow, value);
+    }
+}
+
+/// Sets a blend-factor-pair shadow-state slot (see the slot constants for evidence).
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow` and `slot` one of the factor-pair slots above.
+unsafe fn shadow_pair(shadow: *const c_void, slot: usize, first: c_int, second: c_int) {
+    // SAFETY: the slot takes two integers (per the caller).
+    let function: unsafe extern "C" fn(*const c_void, c_int, c_int) =
+        unsafe { method(shadow, slot) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        function(shadow, first, second);
+    }
+}
+
+/// Premultiplied-alpha snapshot state exactly as the stock `g_premultiplied` sets it: texture 0
+/// on, depth writes off, blending `(1, 5)` with alpha blending `(4, 5)`.
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass.
+pub(crate) unsafe fn premultiplied_state(shadow: *const c_void) {
+    // SAFETY: the slot takes (sampler, enable) (see the constant's evidence).
+    let enable_texture: unsafe extern "C" fn(*const c_void, c_int, bool) =
+        unsafe { method(shadow, SHADOW_ENABLE_TEXTURE) };
+    // SAFETY: forwarded contract; every call below uses the signature noted on its constant.
+    unsafe {
+        enable_texture(shadow, 0, true);
+        shadow_flag(shadow, SHADOW_ENABLE_DEPTH_WRITES, false);
+        shadow_flag(shadow, SHADOW_ENABLE_BLENDING, true);
+        shadow_pair(shadow, SHADOW_BLEND_FUNC, 1, 5);
+        shadow_flag(shadow, SHADOW_ENABLE_ALPHA_BLENDING, true);
+        shadow_pair(shadow, SHADOW_ALPHA_BLEND_FUNC, 4, 5);
     }
 }
 

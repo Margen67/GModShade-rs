@@ -275,6 +275,7 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
+            crate::api::premultiplied_state(shadow);
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"g_premultiplied_vs20", 0);
             crate::api::set_pixel_shader(shadow, c"g_premultiplied_ps20", 0);

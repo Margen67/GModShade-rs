@@ -76,11 +76,18 @@ flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Witho
   needs; its name is not established (not inferred from SDK memory). Brushes with `0x401` and `0x403`
   also work; `0x400` alone logs "shader asking for a too-narrow vertex format" (position needed).
   `0x401` is now the default.
-- Props sometimes draw transparent, sometimes opaque, constant per object. Suspected cause:
-  render state we skip. Stock `g_premultiplied` OnDrawElements (RVA 0x2b40) additionally calls,
-  in the snapshot, shadow slots 2(0), 31(0,1), 15(1), 16(1,1) and `[global]->slot 54`, and in
-  the dynamic pass four calls to api slot 31 (index 0..3, float* from its own params, count 1,
-  force 0) before the texture bind. Slot meanings not yet verified.
+- Props sometimes drew transparent, sometimes opaque, constant per object: the test shader set no
+  blend/depth state. Correction of an earlier note: RVA 0x2b40 in the game shader DLL is
+  `g_bloom`'s draw function, not `g_premultiplied`'s; `g_premultiplied`'s is at RVA 0x4e10.
+  Its snapshot (verified from the disassembly): shadow slot 31 (0, true), slot 2 (false), slot 22
+  vertex format (1, 1, null, 0), slots 23/24 shaders, slot 15 (true), slot 16 (1, 5), slot 42
+  (true), slot 43 (4, 5), then take-snapshot. Its dynamic pass: bind `$basetexture`, slot 40 (0),
+  draw; it sets no pixel-shader constants. In `CShaderShadowDX8` (shaderapidx9.dll): slot 0
+  resets defaults (depth func, depth writes and test on, ...); slot 2 = bit 0 of the flag byte at
+  +0x268 (depth writes, by the reset default), slot 15 = bit 6 of it, slot 16 = two factors at
+  +0x24/+0x28, slot 31 = bit 0 of +0x518+sampler, slot 42 = bit 3 of +0x269, slot 43 = factors at
+  +0x30/+0x34. Method names are inferred from this, not from a header. The test shader now sets
+  exactly this state (untested in game).
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
