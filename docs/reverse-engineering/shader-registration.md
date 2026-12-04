@@ -73,8 +73,9 @@ flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Witho
 - Props (studio models) with vertex format `0x1` or `0x3`: four snapshots (modulation flags
   0..3) are built but the dynamic pass never runs and the prop keeps its old look. With `0x401`
   or `0x403` props reach the dynamic pass and draw. So bit `0x400` is what the model path
-  needs; its name is not established (not inferred from SDK memory). Not yet tested: brushes
-  with `0x401`.
+  needs; its name is not established (not inferred from SDK memory). Brushes with `0x401` and `0x403`
+  also work; `0x400` alone logs "shader asking for a too-narrow vertex format" (position needed).
+  `0x401` is now the default.
 - Props sometimes draw transparent, sometimes opaque, constant per object. Suspected cause:
   render state we skip. Stock `g_premultiplied` OnDrawElements (RVA 0x2b40) additionally calls,
   in the snapshot, shadow slots 2(0), 31(0,1), 15(1), 16(1,1) and `[global]->slot 54`, and in

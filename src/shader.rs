@@ -86,6 +86,12 @@ static BASE_PARAMS: [Param; 13] = [
 
 /// `VERTEX_POSITION`: the first vertex-format flag; `g_premultiplied` requests exactly this.
 const VERTEX_POSITION: c_int = 1;
+/// Vertex-format flag `0x400`: tested in game, `0x401` is accepted for both brushes and props,
+/// while `0x1` leaves props undrawn and `0x400` alone is "too narrow" (needs position). The
+/// flag's name is not established.
+const VERTEX_MODEL_FLAG: c_int = 0x400;
+/// The default vertex format of the test shader.
+const DEFAULT_VERTEX_FORMAT: c_int = VERTEX_POSITION | VERTEX_MODEL_FLAG;
 /// Index of `$basetexture` in the parameter array (see `BASE_PARAMS`).
 const BASE_TEXTURE_PARAM: usize = 6;
 
@@ -228,14 +234,14 @@ extern "C" fn init_shader_instance(
     crate::log::info("InitShaderInstance ran for a GModShade_Test material");
 }
 
-/// The vertex format flags the snapshot declares: `VERTEX_POSITION` unless the debugging
+/// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the debugging
 /// variable `GMODSHADE_VERTEX_FORMAT` (hexadecimal, optional `0x`) overrides it, which lets the
 /// formats the engine accepts for models be tried without rebuilding.
 fn vertex_format_flags() -> c_int {
     std::env::var("GMODSHADE_VERTEX_FORMAT")
         .ok()
         .and_then(|text| c_int::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok())
-        .unwrap_or(VERTEX_POSITION)
+        .unwrap_or(DEFAULT_VERTEX_FORMAT)
 }
 
 /// Draws with the game's own compiled `g_premultiplied` shaders: this proves that geometry
