@@ -135,7 +135,19 @@ constants set from our code (red-orange with scale 1/tint, purple/blue with scal
 0.6), so the `.vcs` writer, the stored-block loading, vertex format `0x401` and
 `SetPixelShaderConstant` (api slot 31) all work in game. The surface still drew see-through
 although no blending was requested (reset default for blending is off, `IsTranslucent` reads
-`$translucent`, not set); e6af898 sets the opaque state explicitly and forces alpha 1: the barrel (models/props_c17/oildrum001.mdl) was then solid. Which of the two fixed it is being separated with `GMODSHADE_SKIP_OPAQUE_STATE`.
+`$translucent`, not set); e6af898 sets the opaque state explicitly and forces alpha 1: the barrel (models/props_c17/oildrum001.mdl) was then solid. With the explicit state skipped (ffde95f) the surface was see-through again on props and brushes even with alpha forced to 1, so the snapshot state is not clean when `DrawElements` starts.
+
+## Snapshot state must be reset by the shader (static)
+
+The game's base `DrawElements` (RVA 0x70a0) stores its arguments in globals and, when `shadow` is
+non-null, calls RVA 0x7670 before the shader's own `OnDrawElements`. That routine calls
+`IShaderShadow` slot 0 (reset to defaults; in `CShaderShadowDX8` depth func/test/writes on,
+blending off, ...), then applies state from the material's `$flags` var (bit tests found: 15 ->
+slots 3(0) and 2(0); 16 -> slots 4(1) and 2(0); 13 -> slot 20(0); 10; 28 -> slot 19(2, ...);
+29 -> slot 48(1); names of both flags and slots not established). A shader that does not do
+this inherits the previous snapshot's state, which explains the random transparent/opaque and
+brightness behaviour seen with the borrowed shader. GModShade-rs now calls slot 0 first; the
+flag-driven part is still to be reproduced for materials that use those flags.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 

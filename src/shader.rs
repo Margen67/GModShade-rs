@@ -245,10 +245,9 @@ fn vertex_format_flags() -> c_int {
 }
 
 /// Pixel shader constants of the test shader: `c0` scales the texture and `c1` is added, so the
-/// result is a dimmed texture with a strong blue cast, which no stock look resembles. The alpha
-/// channel is forced to 1 (scale 0, offset 1) so that no blend state can make it see-through.
-const SCALE: [f32; 4] = [0.25, 0.25, 0.25, 0.0];
-const OFFSET: [f32; 4] = [0.0, 0.0, 0.6, 1.0];
+/// result is a dimmed texture with a strong blue cast, which no stock look resembles.
+const SCALE: [f32; 4] = [0.25, 0.25, 0.25, 1.0];
+const OFFSET: [f32; 4] = [0.0, 0.0, 0.6, 0.0];
 
 /// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
 /// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
@@ -281,10 +280,10 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
-            crate::api::enable_texture(shadow, 0, true);
-            if std::env::var_os("GMODSHADE_SKIP_OPAQUE_STATE").is_none() {
-                crate::api::opaque_state(shadow);
+            if std::env::var_os("GMODSHADE_SKIP_RESET").is_none() {
+                crate::api::reset_state(shadow);
             }
+            crate::api::enable_texture(shadow, 0, true);
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
             crate::api::set_pixel_shader(shadow, c"gmodshade_test_ps20", 0);
