@@ -135,7 +135,7 @@ constants set from our code (red-orange with scale 1/tint, purple/blue with scal
 0.6), so the `.vcs` writer, the stored-block loading, vertex format `0x401` and
 `SetPixelShaderConstant` (api slot 31) all work in game. The surface still drew see-through
 although no blending was requested (reset default for blending is off, `IsTranslucent` reads
-`$translucent`, not set); the next build sets the opaque state explicitly and forces alpha 1.
+`$translucent`, not set); e6af898 sets the opaque state explicitly and forces alpha 1: the barrel (models/props_c17/oildrum001.mdl) was then solid. Which of the two fixed it is being separated with `GMODSHADE_SKIP_OPAQUE_STATE`.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 

@@ -282,7 +282,9 @@ extern "C" fn draw_elements(
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
             crate::api::enable_texture(shadow, 0, true);
-            crate::api::opaque_state(shadow);
+            if std::env::var_os("GMODSHADE_SKIP_OPAQUE_STATE").is_none() {
+                crate::api::opaque_state(shadow);
+            }
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
             crate::api::set_pixel_shader(shadow, c"gmodshade_test_ps20", 0);
