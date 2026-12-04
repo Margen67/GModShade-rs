@@ -15,6 +15,7 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 ## Next
 
-1. Run `scripts/install-local.ps1` on the real machine.
-2. Identify the render-state calls the stock shader makes (see RE notes) and set blending/constants explicitly.
-3. Extract the `.vcs` format; verify `IShaderShadow`/`IShaderDynamicAPI` slots; own shaders.
+1. Reproduce the stock base class's flag-driven state (`$ignorez`-style bits, see RE notes) and
+   honour more VMT parameters.
+2. Lighting (vertex-shader lighting constants), then skinning, world/lightmaps, decals, flashlights.
+3. Lua API, reload/lifecycle.
