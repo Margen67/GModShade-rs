@@ -1,2 +1,5 @@
 # The dependency tree has no duplicate crates today; add them here (with a reason) if that changes.
 allowed-duplicate-crates = []
+allow-indexing-slicing-in-tests = true
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

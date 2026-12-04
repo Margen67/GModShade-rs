@@ -244,8 +244,12 @@ fn vertex_format_flags() -> c_int {
         .unwrap_or(DEFAULT_VERTEX_FORMAT)
 }
 
-/// Draws with the game's own compiled `g_premultiplied` shaders: this proves that geometry
-/// renders through a shader registered by this DLL, before it has `.vcs` files of its own.
+/// Pixel shader constant `c0` of the test shader: a visible tint, so that drawing through this
+/// project's own shader (and setting its constant) can be told from the stock look.
+const TINT: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
+
+/// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
+/// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
 ///
 /// The snapshot pass (non-null `shadow`) declares the vertex format and shaders and takes the
 /// snapshot; the dynamic pass (non-null `api`) binds `$basetexture` and issues the draw.
@@ -275,10 +279,10 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
-            crate::api::premultiplied_state(shadow);
+            crate::api::enable_texture(shadow, 0, true);
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
-            crate::api::set_vertex_shader(shadow, c"g_premultiplied_vs20", 0);
-            crate::api::set_pixel_shader(shadow, c"g_premultiplied_ps20", 0);
+            crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
+            crate::api::set_pixel_shader(shadow, c"gmodshade_test_ps20", 0);
             crate::api::take_snapshot();
         }
     }
@@ -286,6 +290,7 @@ extern "C" fn draw_elements(
         // SAFETY: `api` is the engine's `IShaderDynamicAPI`, non-null only in the dynamic
         // pass; `params` is this material's parameter array, whose `$basetexture` is index 6.
         unsafe {
+            crate::api::set_pixel_shader_constant(api, 0, &TINT);
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
             crate::api::set_vertex_shader_index(api, 0);
             crate::api::draw_snapshot();

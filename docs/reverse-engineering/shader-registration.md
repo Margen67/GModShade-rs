@@ -94,12 +94,39 @@ flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Witho
 With the stock render state set, transparency is no longer random, but brightness differs per map
 load (only on materials using this shader, brushes and props). `mat_hdr_level` was 0, so HDR output
 scaling is not the cause. Vertex format `0x405` (adds colour) makes props invisible; `0x401`
-supplies no colour. Working hypothesis (not verified against the shader code): the borrowed shader
-multiplies by vertex colour, which is undefined with `0x401` and zero on props with `0x405`. The
-shader was written for screen-space quads, so it is a poor model test. The proof of concept (own
+supplies no colour. The first hypothesis (the borrowed shader multiplies by vertex colour) was refuted by decoding
+the shaders (see the `.vcs` section); the cause is still open. The proof of concept (own
 registration, snapshot, dynamic draw, texture, state) is done; the next step is shaders of our own,
 which needs the `.vcs` loader format. `GetShader` slot 54 in the stock draw function belongs to
 `MaterialSystemHardwareConfig012` (result discarded), not to rendering state.
+
+## `.vcs` shader files (version 6)
+
+Observed in the shaders extracted from the game's VPKs by the user (417 files version 6, 2 version
+2, 1 version 5; flags all 0) and checked against the block loader in `shaderapidx9.dll`
+(RVA 0x33900, helper tier1 LZMA code at 0x43730/0x43750; file open at 0x34fb0):
+
+- Header, 7 little-endian `u32`: version (6), total combos, dynamic combos, flags, centroid mask,
+  record count, source CRC32. Total combos = static combos x dynamic combos.
+- Then `record count` records `{static combo id, file offset}`; the last record has id
+  `0xFFFFFFFF` and the offset of the end of the file (so the count includes that sentinel).
+- Then one `u32` that was 0 in every file inspected (purpose unknown).
+- Per static combo, at its offset: a sequence of blocks `{u32 word, payload}`, ended by
+  `0xFFFFFFFF`. The loader switches on the top two bits of `word`; the low 30 bits are the
+  payload size: `00` goes through another decode routine (RVA 0x36d20, not analysed), `01`
+  (`0x40000000`) is LZMA (payload starts with the magic `LZMA`, uncompressed size, compressed
+  size, 5 property bytes, raw stream), `10` (`0x80000000`) is **stored uncompressed** (copied
+  as is, size must be below 0x20000), `11` is an error. Every shipped file uses `01`.
+- A block decompresses (or copies) into a buffer of at most 0x20000 bytes holding a list of
+  dynamic combos `{u32 id, u32 size, size bytes of D3D9 shader bytecode}`. The shipped bytecode
+  is `vs_2_0`/`ps_2_0` from the D3DX9 compiler with a CTAB constant table.
+- When a file cannot be found the engine prints `Couldn't load vertex|pixel shader <name>`.
+  Search order: `shaders\vsh|psh\<name>.vcs`, then `shaders\fxc\<name>.vcs`.
+
+The `g_premultiplied` pair (decoded): the vertex shader declares only position and texcoord0,
+multiplies position by `cModelViewProj` (c4..c7) and copies the texcoord; the pixel shader is
+`texld r0, t0, s0` / `mov oC0, r0`. Neither reads vertex colour, so the earlier vertex-colour
+hypothesis is wrong; the brightness variation is more likely blend or sRGB state.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 

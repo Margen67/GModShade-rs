@@ -8,6 +8,7 @@
 | Windows modules (`CreateInterface`, `ShaderDLL004` object, `GModShade_Test` shader, entry) | type-checked and linted with `cfg(windows)` faked on Linux; **not built for Windows, not run** |
 | Registration via `game_shader_dx9.dll` | **confirmed in game** (engine found `GModShade_Test`) |
 | Draw path (`g_premultiplied` reuse, vertex format `0x401`) | **confirmed in game** on brushes and props (test material `gmodshade/test`); blending/constants not yet controlled (props can look transparent or opaque) |
+| Own `.vcs` shaders (`src/vcs.rs`, `src/shader_files.rs`, `addon/shaders/fxc`) | writer/reader unit-tested; format read from the engine's loader and shipped files; **untested in game** |
 | Run-time loading through `LoadShaderDLL`; startup log lines | untested / not seen (startup `Msg` output may be lost before the console exists) |
 
 Static findings and the open questions: `reverse-engineering/shader-registration.md`.

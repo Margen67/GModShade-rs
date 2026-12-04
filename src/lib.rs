@@ -15,6 +15,8 @@
 //! the running game is Windows-only.
 
 pub mod engine;
+pub mod shader_files;
+pub mod vcs;
 
 #[cfg(windows)]
 use std::ffi::{c_char, c_int, c_void};
