@@ -15,6 +15,7 @@
 //! the running game is Windows-only.
 
 pub mod engine;
+pub mod flag_state;
 pub mod shader_files;
 pub mod vcs;
 

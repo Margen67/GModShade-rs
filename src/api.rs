@@ -145,6 +145,46 @@ pub(crate) unsafe fn reset_state(shadow: *const c_void) {
     }
 }
 
+/// Makes the calls [`crate::flag_state::calls_for`] chose for the material's `$flags`.
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass, after [`reset_state`].
+pub(crate) unsafe fn apply_flag_state(shadow: *const c_void, flags: c_int) {
+    use crate::flag_state::{StateCall, calls_for};
+    for call in calls_for(flags) {
+        match call {
+            StateCall::Bool(slot, value) => {
+                // SAFETY: the stock routine calls this slot with one boolean.
+                let function: unsafe extern "C" fn(*const c_void, bool) =
+                    unsafe { method(shadow, slot) };
+                // SAFETY: forwarded contract.
+                unsafe {
+                    function(shadow, value);
+                }
+            }
+            StateCall::Int(slot, value) => {
+                // SAFETY: the stock routine calls this slot with one integer.
+                let function: unsafe extern "C" fn(*const c_void, c_int) =
+                    unsafe { method(shadow, slot) };
+                // SAFETY: forwarded contract.
+                unsafe {
+                    function(shadow, value);
+                }
+            }
+            StateCall::IntPair(slot, first, second) => {
+                // SAFETY: the stock routine calls this slot with two integers.
+                let function: unsafe extern "C" fn(*const c_void, c_int, c_int) =
+                    unsafe { method(shadow, slot) };
+                // SAFETY: forwarded contract.
+                unsafe {
+                    function(shadow, first, second);
+                }
+            }
+        }
+    }
+}
+
 /// `IShaderDynamicAPI::SetPixelShaderConstant` for one four-float register.
 ///
 /// # Safety

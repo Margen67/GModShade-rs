@@ -48,6 +48,13 @@ The console splits commands at `;`, so each line below is a single command.
    Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aids: setting `GMODSHADE_SKIP_RESET` (any value) skips the snapshot-state reset the stock shaders do, which brings back the see-through look; the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01` dimmed with a strong blue cast (set by this project's own pixel shader and two constants it is given each draw). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
 4. Please report the console output either way.
 
+Material flags (`$ignorez`, `$nocull`, `$wireframe`) are applied the way the stock shaders do.
+Three extra materials test them; apply each the same way and compare with `gmodshade/test`:
+
+- `gmodshade/test_ignorez`: the prop should show through walls and other props in front of it.
+- `gmodshade/test_nocull`: a prop's inside faces should be visible (look into an open barrel).
+- `gmodshade/test_wireframe`: the prop should draw as lines.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

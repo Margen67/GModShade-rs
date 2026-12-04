@@ -1,0 +1,6 @@
+"GModShade_Test"
+{
+	"$basetexture" "dev/dev_measuregeneric01"
+	"$model" 1
+	"$wireframe" 1
+}

@@ -283,6 +283,7 @@ extern "C" fn draw_elements(
             if std::env::var_os("GMODSHADE_SKIP_RESET").is_none() {
                 crate::api::reset_state(shadow);
             }
+            crate::api::apply_flag_state(shadow, material_flags(params));
             crate::api::enable_texture(shadow, 0, true);
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
@@ -333,19 +334,26 @@ extern "C" fn needs_no_frame_buffer_texture(_: *const Shader, _: Vars, _: bool) 
     false
 }
 
-extern "C" fn is_translucent(_: *const Shader, params: Vars) -> bool {
+/// The material's `$flags` value: element 0 of the parameter array is the `$flags` variable (the
+/// game's own `IsTranslucent` and base `DrawElements` read it the same way).
+///
+/// # Safety
+///
+/// `params` must be null or the engine's parameter array for this material.
+unsafe fn material_flags(params: Vars) -> c_int {
     if params.is_null() {
-        return false;
+        return 0;
     }
-    // SAFETY: the engine passes its parameter array, whose element 0 is the `$flags`
-    // variable (the game's own `IsTranslucent` reads it the same way).
+    // SAFETY: element 0 exists (caller).
     let flags_var = unsafe { params.read() };
-    // SAFETY: a non-null element points at a live `IMaterialVar`, whose integer value is
-    // at the offset `MaterialVar` declares.
-    let Some(flags_var) = (unsafe { flags_var.as_ref() }) else {
-        return false;
-    };
-    let flags = flags_var.int_value;
+    // SAFETY: a non-null element points at a live `IMaterialVar`, whose integer value is at the
+    // offset `MaterialVar` declares.
+    unsafe { flags_var.as_ref() }.map_or(0, |var| var.int_value)
+}
+
+extern "C" fn is_translucent(_: *const Shader, params: Vars) -> bool {
+    // SAFETY: the engine passes its parameter array.
+    let flags = unsafe { material_flags(params) };
     flags & FLAG_TRANSLUCENT != 0
 }
 
