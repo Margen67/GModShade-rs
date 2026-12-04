@@ -242,13 +242,14 @@ extern "C" fn draw_elements(
     _: c_int,
     _: *mut *mut c_void,
 ) {
-    static LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    if LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
-        crate::log::info(if shadow.is_null() {
-            "DrawElements: dynamic pass"
-        } else {
-            "DrawElements: snapshot pass"
-        });
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
+    static DRAWS: AtomicU32 = AtomicU32::new(0);
+    if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
+        crate::log::info("DrawElements: snapshot pass");
+    }
+    if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
+        crate::log::info("DrawElements: dynamic pass");
     }
     if !shadow.is_null() {
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
