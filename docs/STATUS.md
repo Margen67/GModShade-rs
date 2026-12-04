@@ -15,7 +15,7 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 ## Next
 
-1. Material-flag state is implemented (`src/flag_state.rs`), **untested in game**; honour more
+1. Material-flag state (`src/flag_state.rs`) is **confirmed in game** for `$ignorez`, `$nocull` and `$wireframe` (the other bits are implemented from the same routine but not exercised); honour more
    VMT parameters (`$additive`, `$alphatest`, `$color`, `$alpha`, ...).
 2. Lighting (vertex-shader lighting constants), then skinning, world/lightmaps, decals, flashlights.
 3. Lua API, reload/lifecycle.

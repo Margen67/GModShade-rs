@@ -149,8 +149,9 @@ brushes): with the reset the surface is opaque, with `GMODSHADE_SKIP_RESET` it i
 again. A shader that does not do
 this inherits the previous snapshot's state, which explains the random transparent/opaque and
 brightness behaviour seen with the borrowed shader. GModShade-rs now calls slot 0 first; the
-flag-driven part is implemented in `src/flag_state.rs` (unit-tested decision table; untested in
-game until the `test_ignorez`/`test_nocull`/`test_wireframe` materials are run).
+flag-driven part is implemented in `src/flag_state.rs` (unit-tested decision table; confirmed in
+game (396efe2) with the `test_ignorez`, `test_nocull` and `test_wireframe` materials: show-through,
+visible inside faces and line drawing respectively).
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
