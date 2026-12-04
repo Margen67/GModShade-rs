@@ -66,6 +66,21 @@ them. Its `LoadTexture(paramIndex, flags)` helper does `var = params[idx]`; if `
 flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Without this the
 `$basetexture` ITexture is never created. GModShade-rs now does the same (untested in game).
 
+## In-game results (user-tested)
+
+- Registration, `GetShader()` = `GModShade_Test` without fallback, snapshot + dynamic pass on
+  brushes with vertex format `0x1`: confirmed.
+- Props (studio models) with vertex format `0x1` or `0x3`: four snapshots (modulation flags
+  0..3) are built but the dynamic pass never runs and the prop keeps its old look. With `0x401`
+  or `0x403` props reach the dynamic pass and draw. So bit `0x400` is what the model path
+  needs; its name is not established (not inferred from SDK memory). Not yet tested: brushes
+  with `0x401`.
+- Props sometimes draw transparent, sometimes opaque, constant per object. Suspected cause:
+  render state we skip. Stock `g_premultiplied` OnDrawElements (RVA 0x2b40) additionally calls,
+  in the snapshot, shadow slots 2(0), 31(0,1), 15(1), 16(1,1) and `[global]->slot 54`, and in
+  the dynamic pass four calls to api slot 31 (index 0..3, float* from its own params, count 1,
+  force 0) before the texture bind. Slot meanings not yet verified.
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID
