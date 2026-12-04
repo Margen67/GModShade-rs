@@ -32,6 +32,13 @@ const SYSTEM_DRAW_SNAPSHOT: usize = 4;
 /// `IMaterialVar::GetTextureValue()`. Evidence: the game's bind helper calls slot 0.
 const VAR_GET_TEXTURE: usize = 0;
 
+/// `IMaterialVar::IsDefined()`. Evidence: the game's `LoadTexture` helper calls slot 17 (0x88)
+/// on a variable and returns early when the result is zero.
+const VAR_IS_DEFINED: usize = 17;
+/// `IShaderInit::LoadTexture(var, textureGroup, flags)`. Evidence: the same helper calls slot 0
+/// of its saved `IShaderInit` with the variable, the saved texture group and the flags.
+const INIT_LOAD_TEXTURE: usize = 0;
+
 /// `IMaterialVar` offset of the integer value (read by the game's helpers).
 const VAR_INT_OFFSET: usize = 0x10;
 
@@ -220,5 +227,43 @@ pub(crate) unsafe fn bind_texture(
     // SAFETY: as above.
     unsafe {
         bind(system, sampler, texture, frame);
+    }
+}
+
+/// Loads the texture held by `params[index]` through the engine's `IShaderInit`, when the
+/// variable exists and is defined; this is what stock shaders do in `OnInitShaderInstance`.
+///
+/// # Safety
+///
+/// `params` must be the material's parameter array with `index` in range, and `shader_init` and
+/// `texture_group` the values the engine passed to `InitShaderInstance`.
+pub(crate) unsafe fn load_texture(
+    params: *const *const c_void,
+    index: usize,
+    shader_init: *const c_void,
+    texture_group: *const c_char,
+    flags: c_int,
+) {
+    if params.is_null() || shader_init.is_null() {
+        return;
+    }
+    // SAFETY: `index` is in range (caller).
+    let var = unsafe { params.add(index).read() };
+    if var.is_null() {
+        return;
+    }
+    // SAFETY: slot 17 of an `IMaterialVar` is `IsDefined` (evidence on the constant).
+    let is_defined: unsafe extern "C" fn(*const c_void) -> bool =
+        unsafe { method(var, VAR_IS_DEFINED) };
+    // SAFETY: `var` is a live material variable.
+    if !unsafe { is_defined(var) } {
+        return;
+    }
+    // SAFETY: slot 0 of `IShaderInit` is `LoadTexture` (evidence on the constant).
+    let load: unsafe extern "C" fn(*const c_void, *const c_void, *const c_char, c_int) =
+        unsafe { method(shader_init, INIT_LOAD_TEXTURE) };
+    // SAFETY: `shader_init` is the engine's object, called with the engine's own arguments.
+    unsafe {
+        load(shader_init, var, texture_group, flags);
     }
 }

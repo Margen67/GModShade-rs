@@ -206,13 +206,26 @@ extern "C" fn get_num_params(_: *const Shader) -> c_int {
 
 extern "C" fn init_shader_params(_: *const Shader, _: Vars, _: *const c_char) {}
 
+/// Loads `$basetexture`, as the stock `g_premultiplied` does in its own `OnInitShaderInstance`.
 extern "C" fn init_shader_instance(
     _: *const Shader,
-    _: Vars,
-    _: *const c_void,
+    params: Vars,
+    shader_init: *const c_void,
     _: *const c_char,
-    _: *const c_char,
+    texture_group: *const c_char,
 ) {
+    // SAFETY: the engine passes the material's parameter array and its `IShaderInit`, and
+    // `$basetexture` is index 6 of the base parameters.
+    unsafe {
+        crate::api::load_texture(
+            params.cast(),
+            BASE_TEXTURE_PARAM,
+            shader_init,
+            texture_group,
+            0,
+        );
+    }
+    crate::log::info("InitShaderInstance ran for a GModShade_Test material");
 }
 
 /// Draws with the game's own compiled `g_premultiplied` shaders: this proves that geometry
@@ -229,6 +242,14 @@ extern "C" fn draw_elements(
     _: c_int,
     _: *mut *mut c_void,
 ) {
+    static LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
+        crate::log::info(if shadow.is_null() {
+            "DrawElements: dynamic pass"
+        } else {
+            "DrawElements: snapshot pass"
+        });
+    }
     if !shadow.is_null() {
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.

@@ -57,6 +57,15 @@ then `ShaderSystem->DrawSnapshot(true)`. `ShaderSystem002` has 7 slots: 2 `BindT
 The factory passed to `Connect` returns `ShaderSystem002`. Slot 40 is inferred (called once by every stock shader; shaders
 with a second index also call 41). Implemented in `src/api.rs`; not yet tested in game.
 
+## InitShaderInstance and texture loading (static)
+
+Slot 4 `InitShaderInstance(params, shaderInit, matName, texGroup)` of the game shader DLL stores
+the three arguments in globals, calls virtual `OnInitShaderInstance` (vtable +0x90), then clears
+them. Its `LoadTexture(paramIndex, flags)` helper does `var = params[idx]`; if `var` and
+`var->IsDefined()` (IMaterialVar slot 17, +0x88) then `shaderInit->LoadTexture(var, texGroup,
+flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Without this the
+`$basetexture` ITexture is never created. GModShade-rs now does the same (untested in game).
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID
