@@ -273,6 +273,51 @@ unsafe fn color_and_alpha(params: Vars) -> [f32; 4] {
     [red, green, blue, alpha]
 }
 
+/// Logs the raw contents of `$flags`, `$color` and `$alpha` the first time each of up to eight
+/// materials is drawn, to check the variable layout against what the engine really stores.
+///
+/// # Safety
+///
+/// `params` must be the engine's parameter array for this material.
+unsafe fn log_material_vars(params: Vars) {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    static SEEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    if COUNT.load(Relaxed) >= 8 {
+        return;
+    }
+    let Ok(mut seen) = SEEN.try_lock() else {
+        return;
+    };
+    if seen.contains(&(params as usize)) {
+        return;
+    }
+    seen.push(params as usize);
+    COUNT.store(seen.len(), Relaxed);
+    let describe = |name: &str, index: usize| {
+        // SAFETY: the base parameters are in every array.
+        let var = unsafe { params.add(index).read() };
+        if var.is_null() {
+            return format!("{name} null");
+        }
+        // SAFETY: a non-null element is a live `IMaterialVar`.
+        let defined = unsafe { crate::api::var_is_defined(var.cast()) };
+        // SAFETY: the first 0x24 bytes of a material variable are readable (the engine's own
+        // shaders read at least up to +0x18); this is diagnostic output only.
+        let words: [u32; 5] = unsafe { var.cast::<u32>().add(4).cast::<[u32; 5]>().read() };
+        let floats = words.map(f32::from_bits);
+        format!("{name} defined={defined} words(+0x10..)={words:x?} as floats={floats:?}")
+    };
+    // SAFETY: as above.
+    let flags = unsafe { material_flags(params) };
+    crate::log::info(&format!(
+        "material vars: flags {flags:#x}; {}; {}",
+        describe("$color", COLOR_PARAM),
+        describe("$alpha", ALPHA_PARAM)
+    ));
+}
+
 /// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
 /// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
 ///
@@ -299,6 +344,12 @@ extern "C" fn draw_elements(
     }
     if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
         crate::log::info("DrawElements: dynamic pass");
+    }
+    if !api.is_null() {
+        // SAFETY: `params` is the engine's parameter array.
+        unsafe {
+            log_material_vars(params);
+        }
     }
     if !shadow.is_null() {
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
