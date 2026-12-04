@@ -89,6 +89,18 @@ flags)` (IShaderInit slot 0). `g_premultiplied` calls `LoadTexture(6, 0)`. Witho
   +0x30/+0x34. Method names are inferred from this, not from a header. The test shader now sets
   exactly this state (untested in game).
 
+## Limits of borrowing `g_premultiplied` (user-tested, d5f6a88)
+
+With the stock render state set, transparency is no longer random, but brightness differs per map
+load (only on materials using this shader, brushes and props). `mat_hdr_level` was 0, so HDR output
+scaling is not the cause. Vertex format `0x405` (adds colour) makes props invisible; `0x401`
+supplies no colour. Working hypothesis (not verified against the shader code): the borrowed shader
+multiplies by vertex colour, which is undefined with `0x401` and zero on props with `0x405`. The
+shader was written for screen-space quads, so it is a poor model test. The proof of concept (own
+registration, snapshot, dynamic draw, texture, state) is done; the next step is shaders of our own,
+which needs the `.vcs` loader format. `GetShader` slot 54 in the stock draw function belongs to
+`MaterialSystemHardwareConfig012` (result discarded), not to rendering state.
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID
