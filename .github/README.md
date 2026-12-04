@@ -34,7 +34,7 @@ been tested.
 ## Installation (developer builds)
 
 Run `scripts/install-local.ps1` (builds with Rust nightly and `target-cpu=native`, then installs to the default Steam
-folder; pass `-GmodDir` otherwise). Release zips from CI unpack into the `garrysmod` folder.
+folder; pass `-GmodDir` otherwise). Release 7z archives from CI unpack into the `garrysmod` folder.
 
 ## Testing the proof of concept
 
@@ -50,8 +50,8 @@ The console splits commands at `;`, so each line below is a single command.
 
 ## Building
 
-Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use a portable
-`x86-64-v2` target; the local script uses `native`. See [docs/development.md](../docs/development.md).
+Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
+baseline `x86-64` target (no `target-cpu`); the local script uses `native`. See [docs/development.md](../docs/development.md).
 
 ## Known limitations / troubleshooting
 

@@ -24,10 +24,31 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
-      - name: Build (portable release, as CI/release builds do)
-        env:
-          RUSTFLAGS: -C target-cpu=x86-64-v2
+      - name: Build (release, baseline x86-64)
         run: cargo build --locked --release
+      - name: Package
+        run: |-
+          $sha = "${env:GITHUB_SHA}".Substring(0, 10)
+          $out = "out/GModShade-rs-$sha"
+          $gm = "$out/garrysmod"
+          $built = "target/release"
+          New-Item -ItemType Directory -Force "$gm/bin/win64", "$gm/lua/bin", "$gm/addons/gmodshade" | Out-Null
+          Copy-Item "$built/gmodshade.dll" "$gm/bin/win64/game_shader_dx9.dll"
+          Copy-Item "$built/gmodshade.dll" "$gm/lua/bin/gmcl_gmodshade_win64.dll"
+          Copy-Item -Recurse addon/* "$gm/addons/gmodshade/"
+          Copy-Item LICENSE, .github/README.md $out
+          7z a -mx9 -bb3 "out/GModShade-rs-$sha.7z" "./$out/*"
+          Copy-Item "$built/gmodshade.pdb" "out/GModShade-rs-$sha.pdb"
+      - uses: actions/upload-artifact@main
+        with:
+          name: GModShade-rs
+          path: out/*.7z
+          archive: false
+      - uses: actions/upload-artifact@main
+        with:
+          name: GModShade-rs-symbols
+          path: out/*.pdb
+          archive: false
 
   # The actions below are container/Linux-only.
   deny:
