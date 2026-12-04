@@ -55,12 +55,23 @@ Three extra materials test them; apply each the same way and compare with `gmods
 - `gmodshade/test_nocull`: a prop's inside faces should be visible (look into an open barrel).
 - `gmodshade/test_wireframe`: the prop should draw as lines.
 
-`$color`, `$alpha`, `$translucent` and `$additive` are read from the material:
+`$color2`, `$translucent`, `$additive` and the entity's colour and alpha are used:
 
-- `gmodshade/test_color` (`$color "[0.2 1 0.2]"`): the grey grid should look green.
-- `gmodshade/test_alpha` (`$translucent 1`, `$alpha 0.5`): half see-through, with the world behind
-  it visible and no sorting glitches inside the prop itself being a known limitation.
+On a prop the engine writes the entity's render colour and alpha into `$color` and `$alpha`
+(a value written in the VMT is replaced), so the VMT tint is `$color2`. A first run showed `$color`
+and `$alpha` reading exactly 1 although the VMT set other values; the explanation above is the
+working one and the console line `material vars:` lets it be checked.
+
+- `gmodshade/test_color2` (`$color2 "[0.2 1 0.2]"`): the grey grid should look green on props and
+  brushes.
 - `gmodshade/test_additive` (`$additive 1`): the grid should add light to what is behind it.
+- `gmodshade/test_alpha` (`$translucent 1`): apply it to a prop, then run
+  `lua_run player.GetByID(1):GetEyeTrace().Entity:SetRenderMode(RENDERMODE_TRANSCOLOR)` and
+  `lua_run player.GetByID(1):GetEyeTrace().Entity:SetColor(Color(255, 255, 255, 128))`: the prop
+  should become half see-through.
+- Entity colour: with `gmodshade/test` applied,
+  `lua_run player.GetByID(1):GetEyeTrace().Entity:SetColor(Color(255, 60, 60))` should tint the
+  prop red.
 
 If `gmodshade/test` itself now draws black or too dark, `$color`'s default is not being applied;
 please say so.

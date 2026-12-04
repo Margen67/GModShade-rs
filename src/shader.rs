@@ -252,9 +252,15 @@ fn vertex_format_flags() -> c_int {
 const COLOR_PARAM: usize = 4;
 /// Index of `$alpha` in the base parameters.
 const ALPHA_PARAM: usize = 5;
+/// Index of `$color2` in the base parameters.
+const COLOR2_PARAM: usize = 11;
 
-/// `$color` and `$alpha` as the pixel shader's `c0`: white and opaque when a variable is missing
-/// or not defined by the material.
+/// `$color` times `$color2`, and `$alpha`, as the pixel shader's `c0`: white and opaque when a
+/// variable is missing or not defined by the material.
+///
+/// In game the engine writes the entity's render colour and alpha into `$color` and `$alpha`
+/// when it draws a model (a VMT value there is replaced), so those carry `SetColor`/alpha;
+/// `$color2` keeps the tint written in the VMT.
 ///
 /// # Safety
 ///
@@ -269,8 +275,9 @@ unsafe fn color_and_alpha(params: Vars) -> [f32; 4] {
         defined.then(|| unsafe { (*var).vector })
     };
     let [red, green, blue, _] = fetch(COLOR_PARAM).unwrap_or([1.0; 4]);
+    let [red2, green2, blue2, _] = fetch(COLOR2_PARAM).unwrap_or([1.0; 4]);
     let alpha = fetch(ALPHA_PARAM).map_or(1.0, |value| value[0]);
-    [red, green, blue, alpha]
+    [red * red2, green * green2, blue * blue2, alpha]
 }
 
 /// Logs the raw contents of `$flags`, `$color` and `$alpha` the first time each of up to eight
@@ -312,8 +319,9 @@ unsafe fn log_material_vars(params: Vars) {
     // SAFETY: as above.
     let flags = unsafe { material_flags(params) };
     crate::log::info(&format!(
-        "material vars: flags {flags:#x}; {}; {}",
+        "material vars: flags {flags:#x}; {}; {}; {}",
         describe("$color", COLOR_PARAM),
+        describe("$color2", COLOR2_PARAM),
         describe("$alpha", ALPHA_PARAM)
     ));
 }

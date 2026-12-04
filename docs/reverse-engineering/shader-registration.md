@@ -162,8 +162,12 @@ code: `g_premultiplied` snapshot `BlendFunc(1, 5)` and alpha blend `(4, 5)`, `g_
 the project uses `(4, 5)` for `$translucent` and `(1, 1)` for `$additive`, with depth writes off.
 `$alpha` has no default in the stock parameter table (the SDK-style shaders set 1.0 in
 `InitShaderParams`), so GModShade-rs treats an undefined `$alpha` as 1 and an undefined `$color`
-as white, using `IMaterialVar::IsDefined`. Not yet done: the engine's own colour/alpha
-modulation from the entity (`SetColor`/`SetRenderMode`), `$alphatest`.
+as white, using `IMaterialVar::IsDefined`. User-tested (1363125/53bb313): the raw dump for props shows `$color` = (1,1,1,0) and `$alpha` =
+(1,1,1,1) at `+0x14` even though the VMT set `[0.2 1 0.2]` and `0.5` (the flags did arrive:
+`$translucent` = 0x200000, `$model` = 0x800), so the layout read is right but the values are
+replaced; working explanation: the engine writes the entity's render colour/alpha into `$color`
+and `$alpha` for models, and VMT tints use `$color2` (index 11 of the same base table). Now `c0`
+= `$color` x `$color2`, `$alpha`. Not yet done: `$alphatest`.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
