@@ -128,6 +128,15 @@ multiplies position by `cModelViewProj` (c4..c7) and copies the texcoord; the pi
 `texld r0, t0, s0` / `mov oC0, r0`. Neither reads vertex colour, so the earlier vertex-colour
 hypothesis is wrong; the brightness variation is more likely blend or sRGB state.
 
+## First run of the project's own shaders (user-tested, a248e2c)
+
+The test shader built from `src/shader_files.rs` loaded and ran: the output colour followed the
+constants set from our code (red-orange with scale 1/tint, purple/blue with scale 0.25/offset
+0.6), so the `.vcs` writer, the stored-block loading, vertex format `0x401` and
+`SetPixelShaderConstant` (api slot 31) all work in game. The surface still drew see-through
+although no blending was requested (reset default for blending is off, `IsTranslucent` reads
+`$translucent`, not set); the next build sets the opaque state explicitly and forces alpha 1.
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID

@@ -22,6 +22,15 @@ const SHADOW_SET_PIXEL_SHADER: usize = 24;
 /// slot 31 with `(0, true)`, and in `CShaderShadowDX8` it sets bit 0 of the byte at
 /// `+0x518 + sampler` (name inferred from that).
 const SHADOW_ENABLE_TEXTURE: usize = 31;
+/// Slot 2: bit 0 of the flag byte at `+0x268` in `CShaderShadowDX8`; the engine's reset routine
+/// (slot 0) calls it with 1 and the stock `g_premultiplied` with 0. Name inferred: depth writes.
+const SHADOW_ENABLE_DEPTH_WRITES: usize = 2;
+/// Slot 15: bit 6 of the same byte; reset sets 0, `g_premultiplied` sets 1 (with slot 16 storing
+/// the two factors it is given). Name inferred: blending.
+const SHADOW_ENABLE_BLENDING: usize = 15;
+/// Slot 42: bit 3 of the byte at `+0x269`; reset sets 0, `g_premultiplied` sets 1 (slot 43 stores
+/// two more factors). Name inferred: separate alpha blending.
+const SHADOW_ENABLE_ALPHA_BLENDING: usize = 42;
 /// `IShaderDynamicAPI::SetPixelShaderConstant(register, values, count, force)`. Evidence: the
 /// stock `g_bloom` draw function calls slot 31 with a register index, a pointer to floats, 1 and
 /// a zero byte (name inferred from that).
@@ -121,6 +130,28 @@ pub(crate) unsafe fn enable_texture(shadow: *const c_void, sampler: c_int, enabl
     // SAFETY: forwarded contract.
     unsafe {
         function(shadow, sampler, enable);
+    }
+}
+
+/// Sets the snapshot state of an opaque draw explicitly (depth writes on, both blend stages
+/// off), which is also what the engine's reset routine leaves; being explicit shows whether any
+/// later change of that state is the engine's.
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass.
+pub(crate) unsafe fn opaque_state(shadow: *const c_void) {
+    for (slot, value) in [
+        (SHADOW_ENABLE_DEPTH_WRITES, true),
+        (SHADOW_ENABLE_BLENDING, false),
+        (SHADOW_ENABLE_ALPHA_BLENDING, false),
+    ] {
+        // SAFETY: each of these slots takes one boolean (see the constants' evidence).
+        let function: unsafe extern "C" fn(*const c_void, bool) = unsafe { method(shadow, slot) };
+        // SAFETY: forwarded contract.
+        unsafe {
+            function(shadow, value);
+        }
     }
 }
 
