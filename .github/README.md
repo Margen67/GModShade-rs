@@ -45,7 +45,7 @@ The console splits commands at `;`, so each line below is a single command.
    Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
 3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
    `lua_run player.GetByID(1):GetEyeTrace().Entity:SetMaterial("gmodshade/test")`
-   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aids: setting `GMODSHADE_SKIP_RESET` (any value) skips the snapshot-state reset the stock shaders do, which brings back the see-through look; the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01` dimmed with a strong blue cast (set by this project's own pixel shader and two constants it is given each draw). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
+   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aids: setting `GMODSHADE_SKIP_RESET` (any value) skips the snapshot-state reset the stock shaders do, which brings back the see-through look; the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01`, unchanged in colour (the shader multiplies it by `$color` and `$alpha`, both default to 1; the earlier blue-cast demo is gone). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
 4. Please report the console output either way.
 
 Material flags (`$ignorez`, `$nocull`, `$wireframe`) are applied the way the stock shaders do.
@@ -54,6 +54,16 @@ Three extra materials test them; apply each the same way and compare with `gmods
 - `gmodshade/test_ignorez`: the prop should show through walls and other props in front of it.
 - `gmodshade/test_nocull`: a prop's inside faces should be visible (look into an open barrel).
 - `gmodshade/test_wireframe`: the prop should draw as lines.
+
+`$color`, `$alpha`, `$translucent` and `$additive` are read from the material:
+
+- `gmodshade/test_color` (`$color "[0.2 1 0.2]"`): the grey grid should look green.
+- `gmodshade/test_alpha` (`$translucent 1`, `$alpha 0.5`): half see-through, with the world behind
+  it visible and no sorting glitches inside the prop itself being a known limitation.
+- `gmodshade/test_additive` (`$additive 1`): the grid should add light to what is behind it.
+
+If `gmodshade/test` itself now draws black or too dark, `$color`'s default is not being applied;
+please say so.
 
 ## Building
 

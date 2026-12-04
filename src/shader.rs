@@ -105,6 +105,10 @@ struct MaterialVar {
     _vtable: usize,
     _unknown: usize,
     int_value: c_int,
+    /// The vector value, from offset 0x14. A scalar float variable keeps its value in the first
+    /// element (the game's own `g_bloom` reads its float parameters with `movss [var + 0x14]`);
+    /// that a colour variable keeps x, y, z in the first three is assumed from the same field.
+    vector: [f32; 4],
 }
 
 /// The engine's `IMaterialVar **` parameter array.
@@ -244,10 +248,30 @@ fn vertex_format_flags() -> c_int {
         .unwrap_or(DEFAULT_VERTEX_FORMAT)
 }
 
-/// Pixel shader constants of the test shader: `c0` scales the texture and `c1` is added, so the
-/// result is a dimmed texture with a strong blue cast, which no stock look resembles.
-const SCALE: [f32; 4] = [0.25, 0.25, 0.25, 1.0];
-const OFFSET: [f32; 4] = [0.0, 0.0, 0.6, 0.0];
+/// Index of `$color` in the base parameters.
+const COLOR_PARAM: usize = 4;
+/// Index of `$alpha` in the base parameters.
+const ALPHA_PARAM: usize = 5;
+
+/// `$color` and `$alpha` as the pixel shader's `c0`: white and opaque when a variable is missing
+/// or not defined by the material.
+///
+/// # Safety
+///
+/// `params` must be the engine's parameter array for this material.
+unsafe fn color_and_alpha(params: Vars) -> [f32; 4] {
+    let fetch = |index: usize| -> Option<[f32; 4]> {
+        // SAFETY: both indices are in the base parameters, which every array contains.
+        let var = unsafe { params.add(index).read() };
+        // SAFETY: a non-null element points at a live `IMaterialVar`.
+        let defined = !var.is_null() && unsafe { crate::api::var_is_defined(var.cast()) };
+        // SAFETY: as above; the layout is declared on `MaterialVar`.
+        defined.then(|| unsafe { (*var).vector })
+    };
+    let [red, green, blue, _] = fetch(COLOR_PARAM).unwrap_or([1.0; 4]);
+    let alpha = fetch(ALPHA_PARAM).map_or(1.0, |value| value[0]);
+    [red, green, blue, alpha]
+}
 
 /// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
 /// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
@@ -283,7 +307,9 @@ extern "C" fn draw_elements(
             if std::env::var_os("GMODSHADE_SKIP_RESET").is_none() {
                 crate::api::reset_state(shadow);
             }
-            crate::api::apply_flag_state(shadow, material_flags(params));
+            let flags = material_flags(params);
+            crate::api::apply_flag_state(shadow, flags);
+            crate::api::apply_blend_state(shadow, flags);
             crate::api::enable_texture(shadow, 0, true);
             crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
             crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
@@ -295,8 +321,7 @@ extern "C" fn draw_elements(
         // SAFETY: `api` is the engine's `IShaderDynamicAPI`, non-null only in the dynamic
         // pass; `params` is this material's parameter array, whose `$basetexture` is index 6.
         unsafe {
-            crate::api::set_pixel_shader_constant(api, 0, &SCALE);
-            crate::api::set_pixel_shader_constant(api, 1, &OFFSET);
+            crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
             crate::api::set_vertex_shader_index(api, 0);
             crate::api::draw_snapshot();

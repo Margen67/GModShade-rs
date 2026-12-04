@@ -153,6 +153,18 @@ flag-driven part is implemented in `src/flag_state.rs` (unit-tested decision tab
 game (396efe2) with the `test_ignorez`, `test_nocull` and `test_wireframe` materials: show-through,
 visible inside faces and line drawing respectively).
 
+## Colour, alpha and blending (static)
+
+`g_bloom` reads each of its float parameters with `movss xmm0, [var + 0x14]` and passes the value
+to `SetPixelShaderConstant`; the integer value is at +0x10, so the vector value starts at +0x14
+(that a colour keeps x, y, z in the first three floats is assumed). Blend factors seen in stock
+code: `g_premultiplied` snapshot `BlendFunc(1, 5)` and alpha blend `(4, 5)`, `g_bloom` `(1, 1)`;
+the project uses `(4, 5)` for `$translucent` and `(1, 1)` for `$additive`, with depth writes off.
+`$alpha` has no default in the stock parameter table (the SDK-style shaders set 1.0 in
+`InitShaderParams`), so GModShade-rs treats an undefined `$alpha` as 1 and an undefined `$color`
+as white, using `IMaterialVar::IsDefined`. Not yet done: the engine's own colour/alpha
+modulation from the entity (`SetColor`/`SetRenderMode`), `$alphatest`.
+
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID

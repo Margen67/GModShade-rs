@@ -1,0 +1,6 @@
+"GModShade_Test"
+{
+	"$basetexture" "dev/graygrid"
+	"$model" 1
+	"$additive" 1
+}

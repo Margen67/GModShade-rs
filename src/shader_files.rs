@@ -57,17 +57,16 @@ const TEST_VERTEX_TOKENS: [u32; 27] = [
     0x0000_FFFF,
 ];
 
-/// `ps_2_0`: samples `s0` at texcoord 0, scales it by `c0` and adds `c1`.
+/// `ps_2_0`: samples `s0` at texcoord 0 and multiplies by `c0` (`$color` and `$alpha`).
 ///
 /// ```text
 /// dcl t0.xy
 /// dcl_2d s0
 /// texld r0, t0, s0
 /// mul r0, r0, c0
-/// add r0, r0, c1
 /// mov oC0, r0
 /// ```
-const TEST_PIXEL_TOKENS: [u32; 23] = [
+const TEST_PIXEL_TOKENS: [u32; 19] = [
     0xFFFF_0200,
     0x0200_001F,
     0x8000_0000,
@@ -83,10 +82,6 @@ const TEST_PIXEL_TOKENS: [u32; 23] = [
     0x800F_0000,
     0x80E4_0000,
     0xA0E4_0000,
-    0x0300_0002,
-    0x800F_0000,
-    0x80E4_0000,
-    0xA0E4_0001,
     0x0200_0001,
     0x800F_0800,
     0x80E4_0000,

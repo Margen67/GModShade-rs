@@ -25,6 +25,27 @@ pub const WIREFRAME: i32 = 1 << 28;
 /// Allow alpha to coverage: bit 29.
 pub const ALPHA_TO_COVERAGE: i32 = 1 << 29;
 
+/// `$additive`: bit 7.
+pub const ADDITIVE: i32 = 1 << 7;
+/// `$translucent`: bit 21 (also what the game's own `IsTranslucent` tests).
+pub const TRANSLUCENT: i32 = 1 << 21;
+
+/// Blend factor `one`, as the engine's `BlendFunc` slot takes it.
+///
+/// Values from the stock shaders: `g_premultiplied` passes `(1, 5)` for blending and `(4, 5)` for alpha blending, `g_bloom`
+/// passes `(1, 1)`; they are consistent with the usual ordering zero, one, dest colour,
+/// inverse dest colour, source alpha, inverse source alpha.
+pub const BLEND_ONE: i32 = 1;
+/// Source alpha (see [`BLEND_ONE`]).
+pub const BLEND_SRC_ALPHA: i32 = 4;
+/// One minus source alpha (see [`BLEND_ONE`]).
+pub const BLEND_INV_SRC_ALPHA: i32 = 5;
+
+/// `IShaderShadow` slot 15: blending on/off (bit 6 of the byte at `+0x268`).
+pub const SLOT_BLENDING: usize = 15;
+/// Slot 16: blend function `(source, destination)`.
+pub const SLOT_BLEND_FUNC: usize = 16;
+
 /// `IShaderShadow` slot 1: stores a depth comparison selector (0..=7).
 pub const SLOT_DEPTH_FUNC: usize = 1;
 /// Slot 2: bit 0 of the flag byte at `+0x268` (depth writes).
@@ -78,6 +99,26 @@ pub fn calls_for(flags: i32) -> Vec<StateCall> {
     calls
 }
 
+/// The blending state for `$translucent` and `$additive` materials.
+///
+/// As the stock shaders set it (blend on, depth writes off); nothing for opaque materials.
+/// Additive takes precedence, as an additive material is translucent by nature.
+#[must_use]
+pub fn blend_calls_for(flags: i32) -> Vec<StateCall> {
+    let factors = if flags & ADDITIVE != 0 {
+        (BLEND_ONE, BLEND_ONE)
+    } else if flags & TRANSLUCENT != 0 {
+        (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA)
+    } else {
+        return Vec::new();
+    };
+    vec![
+        StateCall::Bool(SLOT_DEPTH_WRITES, false),
+        StateCall::Bool(SLOT_BLENDING, true),
+        StateCall::IntPair(SLOT_BLEND_FUNC, factors.0, factors.1),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +158,24 @@ mod tests {
             })
             .collect();
         assert_eq!(slots, [3, 2, 4, 2, 20, 1, 19, 48]);
+    }
+
+    #[test]
+    fn blending_follows_translucent_and_additive() {
+        assert_eq!(blend_calls_for(0), []);
+        assert_eq!(blend_calls_for(IGNORE_Z | DECAL), []);
+        assert_eq!(
+            blend_calls_for(TRANSLUCENT),
+            [
+                StateCall::Bool(2, false),
+                StateCall::Bool(15, true),
+                StateCall::IntPair(16, 4, 5)
+            ]
+        );
+        assert_eq!(
+            blend_calls_for(ADDITIVE | TRANSLUCENT)[2],
+            StateCall::IntPair(16, 1, 1)
+        );
     }
 
     #[test]

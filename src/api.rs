@@ -151,8 +151,33 @@ pub(crate) unsafe fn reset_state(shadow: *const c_void) {
 ///
 /// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass, after [`reset_state`].
 pub(crate) unsafe fn apply_flag_state(shadow: *const c_void, flags: c_int) {
-    use crate::flag_state::{StateCall, calls_for};
-    for call in calls_for(flags) {
+    // SAFETY: forwarded contract.
+    unsafe {
+        apply_calls(shadow, &crate::flag_state::calls_for(flags));
+    }
+}
+
+/// Makes the blending calls [`crate::flag_state::blend_calls_for`] chose for the `$flags`.
+///
+/// # Safety
+///
+/// As [`apply_flag_state`].
+pub(crate) unsafe fn apply_blend_state(shadow: *const c_void, flags: c_int) {
+    // SAFETY: forwarded contract.
+    unsafe {
+        apply_calls(shadow, &crate::flag_state::blend_calls_for(flags));
+    }
+}
+
+/// Makes the given `IShaderShadow` calls in order.
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass, and the calls must come
+/// from [`crate::flag_state`], whose slots and argument types are evidenced there.
+unsafe fn apply_calls(shadow: *const c_void, calls: &[crate::flag_state::StateCall]) {
+    use crate::flag_state::StateCall;
+    for &call in calls {
         match call {
             StateCall::Bool(slot, value) => {
                 // SAFETY: the stock routine calls this slot with one boolean.
@@ -333,6 +358,19 @@ pub(crate) unsafe fn bind_texture(
     }
 }
 
+/// `IMaterialVar::IsDefined()`.
+///
+/// # Safety
+///
+/// `var` must be a live `IMaterialVar`.
+pub(crate) unsafe fn var_is_defined(var: *const c_void) -> bool {
+    // SAFETY: slot 17 of an `IMaterialVar` is `IsDefined` (evidence on the constant).
+    let is_defined: unsafe extern "C" fn(*const c_void) -> bool =
+        unsafe { method(var, VAR_IS_DEFINED) };
+    // SAFETY: forwarded contract.
+    unsafe { is_defined(var) }
+}
+
 /// Loads the texture held by `params[index]` through the engine's `IShaderInit`, when the
 /// variable exists and is defined; this is what stock shaders do in `OnInitShaderInstance`.
 ///
@@ -355,11 +393,8 @@ pub(crate) unsafe fn load_texture(
     if var.is_null() {
         return;
     }
-    // SAFETY: slot 17 of an `IMaterialVar` is `IsDefined` (evidence on the constant).
-    let is_defined: unsafe extern "C" fn(*const c_void) -> bool =
-        unsafe { method(var, VAR_IS_DEFINED) };
     // SAFETY: `var` is a live material variable.
-    if !unsafe { is_defined(var) } {
+    if !unsafe { var_is_defined(var) } {
         return;
     }
     // SAFETY: slot 0 of `IShaderInit` is `LoadTexture` (evidence on the constant).
