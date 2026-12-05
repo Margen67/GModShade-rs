@@ -124,21 +124,21 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
             src(CONST, MODEL_MATRIX + row),
         ]);
     }
+    // Complete r0 (w is unused) so that no instruction reads an unwritten component.
+    t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
     if stage == 2 {
         // Ladder stage 2: the world normal to colour 0.
-        t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
         t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 0)]);
         t.push(0x0000_FFFF);
         return t;
     }
     // r1 = n * n
-    t.extend([op(MUL, 3), dst(TEMP, 1, 7), src(TEMP, 0), src(TEMP, 0)]);
+    t.extend([op(MUL, 3), dst(TEMP, 1, 0xF), src(TEMP, 0), src(TEMP, 0)]);
     // r2 = (n < 0) per component, using r2 = n - n as zero
-    t.extend([op(SUB, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 0)]);
-    t.extend([op(SLT, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 2)]);
+    t.extend([op(SUB, 3), dst(TEMP, 2, 0xF), src(TEMP, 0), src(TEMP, 0)]);
+    t.extend([op(SLT, 3), dst(TEMP, 2, 0xF), src(TEMP, 0), src(TEMP, 2)]);
     if stage == 3 {
         // Ladder stage 3: the "is negative" mask to colour 0.
-        t.extend([op(MOV, 2), dst(TEMP, 2, 8), src_c(TEMP, 1, 0)]);
         t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 2)]);
         t.push(0x0000_FFFF);
         return t;
@@ -147,34 +147,38 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     // r4 = sum over axes of n_axis^2 * lerp(positive face, negative face, r2.axis)
     for axis in 0..axes {
         let positive = AMBIENT_CUBE + axis * 2;
-        t.extend([op(MOV, 2), dst(TEMP, 3, 7), src(CONST, positive + 1)]);
+        t.extend([op(MOV, 2), dst(TEMP, 3, 0xF), src(CONST, positive + 1)]);
         t.extend([
             op(SUB, 3),
-            dst(TEMP, 3, 7),
+            dst(TEMP, 3, 0xF),
             src(TEMP, 3),
             src(CONST, positive),
         ]);
         t.extend([
             op(MAD, 4),
-            dst(TEMP, 3, 7),
+            dst(TEMP, 3, 0xF),
             src_c(TEMP, 2, axis),
             src(TEMP, 3),
             src(CONST, positive),
         ]);
         if axis == 0 {
-            t.extend([op(MUL, 3), dst(TEMP, 4, 7), src(TEMP, 3), src_c(TEMP, 1, 0)]);
+            t.extend([
+                op(MUL, 3),
+                dst(TEMP, 4, 0xF),
+                src(TEMP, 3),
+                src_c(TEMP, 1, 0),
+            ]);
         } else {
             t.extend([
                 op(MAD, 4),
-                dst(TEMP, 4, 7),
+                dst(TEMP, 4, 0xF),
                 src(TEMP, 3),
                 src_c(TEMP, 1, axis),
                 src(TEMP, 4),
             ]);
         }
     }
-    // oD0 = r4, with w set so every component of the output is written
-    t.extend([op(MOV, 2), dst(TEMP, 4, 8), src_c(TEMP, 1, 0)]);
+    // oD0 = r4 (every component of every temporary has been written)
     t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 4)]);
     t.push(0x0000_FFFF);
     t

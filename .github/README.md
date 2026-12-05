@@ -102,6 +102,11 @@ mask), `_s4` (adds one axis of the cube). Apply each to a prop and report which 
 `Failed to create shader`. The ones that draw show their intermediate value as a colour (the
 numbers are meaningless as lighting).
 
+Ladder result: `_s1` and `_s2` drew, `_s3` and `_s4` (and the full shader) were rejected. The
+first thing `_s3` does that `_s2` did not is read `r0` without `r0.w` ever having been written, so
+the shaders now write every component of every temporary before reading it. Please retry the
+four ladder materials and `gmodshade/test_lit`.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
