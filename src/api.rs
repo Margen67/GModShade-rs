@@ -35,11 +35,13 @@ const API_SET_PIXEL_SHADER_CONSTANT: usize = 31;
 /// `IShaderDynamicAPI::SetVertexShaderIndex(i)`. Inferred: the only dynamic-state call that
 /// every stock shader makes (slot 40); shaders with a second index also call slot 41.
 const API_SET_VERTEX_SHADER_INDEX: usize = 40;
-/// Dynamic API call that loads the ambient cube into six vertex shader registers starting at
-/// the given one. Evidence: the stock lit draw function in `stdshader_dx9.dll` (RVA 0x63faf)
-/// calls slot 45 with the single argument 21, which is where the lit vertex shaders' constant
-/// tables put `cAmbientCubeX`. Name inferred; that it fills the registers is to be verified.
-const API_SET_AMBIENT_CUBE: usize = 45;
+/// Dynamic API call that commits the ambient cube: if bit 0 of the state word at `+0x2d3c` is
+/// set, it uploads six vec4s from the engine's ambient-cube state (`+0x1288`) to vertex shader
+/// registers 21 to 26 (`cAmbientCubeX`/`Y`/`Z` in the lit shaders' constant tables) and clears
+/// the bit. Evidence: `shaderapidx9.dll` RVA 0x20880, which sits in the dynamic API's table at
+/// slot 46 (a vertex constant upload through slot 30 with register 21 and count 6). Name
+/// inferred. (Slot 45, next to it, is something else: it uploads fog parameters.)
+const API_COMMIT_AMBIENT_CUBE: usize = 46;
 /// Dynamic API getter that fills a small struct; the stock lit draw function passes a pointer to
 /// eight zeroed bytes (a dword and three bytes) and turns the result into the vertex shader
 /// index, so it is taken to be the current light state (RVA 0x6387b, slot 79). Name inferred.
@@ -284,46 +286,19 @@ pub(crate) unsafe fn set_vertex_shader_index(api: *const c_void, index: c_int) {
     }
 }
 
-/// Loads the engine's ambient cube into the vertex shader registers from `first_register`.
+/// Commits the engine's ambient cube to vertex shader registers 21 to 26 if it changed since the
+/// last commit.
 ///
 /// # Safety
 ///
 /// `api` must be the engine's `IShaderDynamicAPI`.
-pub(crate) unsafe fn load_ambient_cube(api: *const c_void, first_register: c_int) {
-    // SAFETY: the slot takes one integer (see the constant's evidence).
-    let function: SetIndexFn = unsafe { method(api, API_SET_AMBIENT_CUBE) };
+pub(crate) unsafe fn commit_ambient_cube(api: *const c_void) {
+    // SAFETY: the slot takes no arguments (see the constant's evidence).
+    let function: SystemVoidFn = unsafe { method(api, API_COMMIT_AMBIENT_CUBE) };
     // SAFETY: forwarded contract.
     unsafe {
-        function(api, first_register);
+        function(api);
     }
-}
-
-/// What the engine reports about lighting for the draw in progress, for diagnostics: the first
-/// eight bytes of the light-state getter's struct and the two int getters' results.
-///
-/// # Safety
-///
-/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass of a draw.
-pub(crate) unsafe fn probe_light_state(api: *const c_void) -> ([u8; 8], [c_int; 2]) {
-    type GetStateFn = unsafe extern "C" fn(*const c_void, *mut u8);
-    type GetIntFn = unsafe extern "C" fn(*const c_void) -> c_int;
-    // The stock code zeroes eight bytes; give the engine more room in case it writes further.
-    let mut state = [0_u8; 32];
-    // SAFETY: the slot takes a pointer to a writable struct (see the constant's evidence).
-    let getter: GetStateFn = unsafe { method(api, API_GET_LIGHT_STATE) };
-    // SAFETY: forwarded contract; the buffer is larger than the struct the stock code passes.
-    unsafe {
-        getter(api, state.as_mut_ptr());
-    }
-    let ints = API_INT_GETTERS.map(|slot| {
-        // SAFETY: the slot takes nothing and returns an int (see the constant's evidence).
-        let getter: GetIntFn = unsafe { method(api, slot) };
-        // SAFETY: forwarded contract.
-        unsafe { getter(api) }
-    });
-    let mut head = [0_u8; 8];
-    head.copy_from_slice(&state[..8]);
-    (head, ints)
 }
 
 /// `IShaderSystem::TakeSnapshot`: turns the state set on the shadow into a render state.

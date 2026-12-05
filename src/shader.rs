@@ -455,7 +455,7 @@ extern "C" fn draw_elements(
                 }
             }
             if lit && std::env::var_os("GMODSHADE_SKIP_AMBIENT_CUBE").is_none() {
-                crate::api::load_ambient_cube(api, 21);
+                crate::api::commit_ambient_cube(api);
             }
             crate::api::set_vertex_shader_index(api, 0);
             crate::api::draw_snapshot();

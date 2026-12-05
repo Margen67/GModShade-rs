@@ -208,7 +208,9 @@ a small struct (dword, byte, two more bytes) is a getter that fills it; the same
 feed `lea edx,[rcx+rax*4]` into slot 40 (`SetVertexShaderIndex`), so it is the light state
 (count, ambient, static) used to pick the dynamic combo; `+0x20` (slot 4) and `+0x110`
 (slot 34) return ints (likely bone count and light combo); `+0x168` (slot 45) is called with
-`edx = 21`, the `cAmbientCubeX` register. Slot 30 (`+0xf0`) is called with register 52
+`edx = 21`; **correction (later analysis of `shaderapidx9.dll`): slot 45 computes fog parameters and
+uploads them as one pixel-shader constant, so that call targets pixel shader register 21, not the
+vertex ambient cube.** Slot 30 (`+0xf0`) is called with register 52
 (`cDetailTexCoordTransform`), so slot 30 is the vertex-shader constant setter beside slot 31
 (pixel). Nothing found sets `cModel` (c58); how it gets filled is open. All names are inferred.
 
@@ -219,3 +221,13 @@ the first dword was 0 in a dark area on every draw and alternated 0/2 between dr
 area; byte 4 was 1 throughout. Slot 4 returned 1 and slot 34 returned 0 on every draw. So the
 engine does hold a light state for our draws (an ambient flag and up to 2 lights); whether it
 reaches our vertex constants is what stages 7 and 8 of the ladder test.
+
+### Ambient cube upload in shaderapidx9.dll
+
+`CShaderAPIDx8`'s dynamic-API object is the vtable at complete-object offset 896; its slot 31 is
+the pixel constant setter (ends in the Direct3D device's slot 109, `SetPixelShaderConstantF`),
+slot 30 the vertex one, slot 40 stores the vertex shader index. Slot 46 (RVA 0x20880): if bit 0 of
+the dword at `+0x2d3c` is set, upload 6 vec4s from `+0x1288` to vertex registers 21..26 through
+slot 30 and clear the bit. The pixel-side twin (RVA 0x1f380) uploads the same six vec4s (or
+zeros) to a caller-chosen pixel register. Which engine path calls the vertex commit for a draw,
+and under what condition, is not yet established.

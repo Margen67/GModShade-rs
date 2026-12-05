@@ -123,10 +123,10 @@ Result: `_s1` to `_s3` drew; `_s4` (`sub`) was rejected. The shipped shaders con
 (the compiler writes `add` with a negated source), so the lit shaders now do the same; please
 retest `_s4` to `_s6` and `gmodshade/test_lit`.
 
-All lit stages now draw, but flat (no response to lighting). The stock lit shader's draw function
-calls a dynamic-API slot (45) with register 21, which is where the lit shaders' constant tables
-put the ambient cube; lit materials now make that call before drawing (set
-`GMODSHADE_SKIP_AMBIENT_CUBE=1` to skip it). Please retest `test_lit_s1`, `_s2` and `test_lit`
+All lit stages now draw, but the result was black or flat. Earlier I called dynamic-API slot 45
+thinking it loads the ambient cube; it actually uploads fog parameters, which was wrong. Lit
+materials now call slot 46, which uploads the engine's ambient cube to `c21..c26` when it has
+changed (set `GMODSHADE_SKIP_AMBIENT_CUBE=1` to skip it). Please retest `test_lit_s1`, `_s2` and `test_lit`
 and say what *colour* each is (black, white, grey, tinted?) and whether `test_lit` now changes
 with the lighting. The model matrix rows (`c58..c60`), used for the normal, are not yet known to
 be filled.
