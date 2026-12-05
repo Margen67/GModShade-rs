@@ -18,5 +18,5 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 1. Material-flag state (`src/flag_state.rs`) is **confirmed in game** for `$ignorez`, `$nocull` and `$wireframe` (the other bits are implemented from the same routine but not exercised); `$color2` (VMT tint), `$additive`, `$translucent` blending and the entity's colour and alpha
    (`SetColor`, which the engine writes into `$color`/`$alpha` on props) are **confirmed in game**
    (`src/shader.rs`, blend table in `src/flag_state.rs`); `$alphatest` and more parameters are open.
-2. Lighting (vertex-shader lighting constants), then skinning, world/lightmaps, decals, flashlights.
+2. Lighting: ambient cube vertex shader written (`test_lit`), awaiting in-game result; then local lights, then skinning, world/lightmaps, decals, flashlights.
 3. Lua API, reload/lifecycle.

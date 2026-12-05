@@ -76,6 +76,19 @@ working one and the console line `material vars:` lets it be checked.
 If `gmodshade/test` itself now draws black or too dark, `$color`'s default is not being applied;
 please say so.
 
+### Lighting (first attempt, untested in game)
+
+`gmodshade/test_lit` sets `$gmodshade_lit 1`: the vertex format gains a normal (`0x403`) and a
+hand-written vertex shader evaluates the engine's ambient cube (constants `c21..c26`) in the
+normal's world-space direction (model matrix rows `c58..c60`). Both register ranges come from the
+constant tables of the shipped lit shaders; **that the engine fills them for our draws is not yet
+verified.** Apply it to a prop (`material "gmodshade/test_lit"`, then stand in a bright area and
+a dark one, and look at sides facing different directions).
+
+Please report one of: lit shading that follows the world lighting (good); a uniformly black prop
+(the constants are not filled, or the matrix rows are not); or a uniformly bright/unshaded prop
+(constants zero-normal). The console line `DrawElements: snapshot pass` shows the vertex format.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

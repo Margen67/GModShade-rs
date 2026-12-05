@@ -38,7 +38,7 @@ const fn param(
 
 /// Copied from the table `CBaseShader` uses (40-byte entries: name, help, type, default,
 /// flags). Types: 0 texture, 1 integer, 2 color, 7 float, 10 matrix.
-static BASE_PARAMS: [Param; 13] = [
+static BASE_PARAMS: [Param; 14] = [
     param(c"$flags", c"flags", 1, None, 1),
     param(c"$flags_defined", c"flags_defined", 1, None, 1),
     param(c"$flags2", c"flags2", 1, None, 1),
@@ -82,7 +82,19 @@ static BASE_PARAMS: [Param; 13] = [
         Some(c"[1 1 1]"),
         0,
     ),
+    param(
+        c"$gmodshade_lit",
+        c"1 to light the surface with the engine's ambient cube",
+        1,
+        Some(c"0"),
+        0,
+    ),
 ];
+
+/// Index of `$gmodshade_lit` in the parameter array.
+const LIT_PARAM: usize = 13;
+/// `VERTEX_NORMAL`: the vertex-format flag for a normal.
+const VERTEX_NORMAL: c_int = 2;
 
 /// `VERTEX_POSITION`: the first vertex-format flag; `g_premultiplied` requests exactly this.
 const VERTEX_POSITION: c_int = 1;
@@ -241,11 +253,28 @@ extern "C" fn init_shader_instance(
 /// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the debugging
 /// variable `GMODSHADE_VERTEX_FORMAT` (hexadecimal, optional `0x`) overrides it, which lets the
 /// formats the engine accepts for models be tried without rebuilding.
-fn vertex_format_flags() -> c_int {
+fn vertex_format_flags(lit: bool) -> c_int {
+    let default = if lit {
+        DEFAULT_VERTEX_FORMAT | VERTEX_NORMAL
+    } else {
+        DEFAULT_VERTEX_FORMAT
+    };
     std::env::var("GMODSHADE_VERTEX_FORMAT")
         .ok()
         .and_then(|text| c_int::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok())
-        .unwrap_or(DEFAULT_VERTEX_FORMAT)
+        .unwrap_or(default)
+}
+
+/// Whether the material asks for lighting with `$gmodshade_lit`.
+///
+/// # Safety
+///
+/// `params` must be the engine's parameter array for this material.
+unsafe fn is_lit(params: Vars) -> bool {
+    // SAFETY: the array has `BASE_PARAMS.len()` elements, including `LIT_PARAM`.
+    let var = unsafe { params.add(LIT_PARAM).read() };
+    // SAFETY: a non-null element points at a live `IMaterialVar`.
+    unsafe { var.as_ref() }.is_some_and(|var| var.int_value != 0)
 }
 
 /// Index of `$color` in the base parameters.
@@ -343,11 +372,13 @@ extern "C" fn draw_elements(
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
     static DRAWS: AtomicU32 = AtomicU32::new(0);
+    // SAFETY: `params` is the engine's parameter array.
+    let lit = unsafe { is_lit(params) };
     if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
         crate::log::info(&format!(
             "DrawElements: snapshot pass (modulation flags {modulation_flags:#x}, \
              vertex compression {vertex_compression:#x}, vertex format {:#x})",
-            vertex_format_flags()
+            vertex_format_flags(lit)
         ));
     }
     if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
@@ -370,9 +401,14 @@ extern "C" fn draw_elements(
             crate::api::apply_flag_state(shadow, flags);
             crate::api::apply_blend_state(shadow, flags);
             crate::api::enable_texture(shadow, 0, true);
-            crate::api::vertex_format(shadow, vertex_format_flags(), 1, std::ptr::null(), 0);
-            crate::api::set_vertex_shader(shadow, c"gmodshade_test_vs20", 0);
-            crate::api::set_pixel_shader(shadow, c"gmodshade_test_ps20", 0);
+            crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
+            let (vertex, pixel) = if lit {
+                (c"gmodshade_lit_vs20", c"gmodshade_lit_ps20")
+            } else {
+                (c"gmodshade_test_vs20", c"gmodshade_test_ps20")
+            };
+            crate::api::set_vertex_shader(shadow, vertex, 0);
+            crate::api::set_pixel_shader(shadow, pixel, 0);
             crate::api::take_snapshot();
         }
     }

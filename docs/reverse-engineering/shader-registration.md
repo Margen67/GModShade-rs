@@ -191,3 +191,12 @@ fallback). Hence `LoadShaderDLL` can load a DLL outside `GAMEBIN` by absolute pa
 ## Environment limits seen
 No nightly toolchain and no Windows target are installable here (static.rust-lang.org blocked); local checks use
 stable + `RUSTC_BOOTSTRAP=1` on Linux for the platform-independent `engine` module only.
+
+## Lighting constants (static, from shipped `.vcs` constant tables)
+
+Read from the D3D9 constant tables (CTAB) in `vertexlit_and_unlit_generic_vs20.vcs`:
+`cAmbientCubeX/Y/Z` at c21, c23, c25 (2 registers each), `cLightInfo` at c27 (5, 10 or 20
+registers by combo), `cModel` at c58 (3 registers, up to 159 with skinning), `cViewProj` at c8,
+`cFogParams` c16, `g_nLightCountRegister` is integer register i0. Which of these the engine fills
+for a custom shader's draw, and whether the stock `cViewProj` slot differs from the `c4..c7`
+`cModelViewProj` our shader uses, is **not yet verified** in game.

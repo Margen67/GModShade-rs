@@ -14,6 +14,173 @@ use crate::vcs::{DynamicCombo, ShaderFile, StaticCombo, WriteError};
 pub const TEST_VERTEX_SHADER: &str = "gmodshade_test_vs20";
 /// Name of the test pixel shader.
 pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
+/// Name of the lit vertex shader.
+pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
+/// Name of the lit pixel shader.
+pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
+
+/// Small encoder for the public D3D9 shader-token format, so the lit shaders read as assembly.
+mod asm {
+    /// A register token: `kind` is the register type (0 temp, 1 input, 2 constant, 3 texture,
+    /// 4 position output, 5 colour output, 6 texcoord output, 8 pixel colour output).
+    const fn reg(kind: u32, number: u32, middle: u32) -> u32 {
+        0x8000_0000 | ((kind & 7) << 28) | ((kind >> 3) << 11) | (number & 0x7FF) | (middle << 16)
+    }
+    /// Destination register with a write mask (`0xF` = xyzw).
+    pub(super) const fn dst(kind: u32, number: u32, mask: u32) -> u32 {
+        reg(kind, number, mask)
+    }
+    /// Source register with the identity swizzle.
+    pub(super) const fn src(kind: u32, number: u32) -> u32 {
+        reg(kind, number, 0xE4)
+    }
+    /// Source register with one component replicated (`0..=3` for x, y, z, w).
+    pub(super) const fn src_c(kind: u32, number: u32, component: u32) -> u32 {
+        reg(kind, number, component * 0x55)
+    }
+    /// An instruction token: `opcode` with `operands` operand tokens.
+    pub(super) const fn op(opcode: u32, operands: u32) -> u32 {
+        opcode | (operands << 24)
+    }
+    pub(super) const MOV: u32 = 1;
+    pub(super) const SUB: u32 = 3;
+    pub(super) const MAD: u32 = 4;
+    pub(super) const MUL: u32 = 5;
+    pub(super) const DP3: u32 = 8;
+    pub(super) const SLT: u32 = 0x0C;
+    pub(super) const TEMP: u32 = 0;
+    pub(super) const INPUT: u32 = 1;
+    pub(super) const CONST: u32 = 2;
+    pub(super) const TEXTURE: u32 = 3;
+    pub(super) const POSITION_OUT: u32 = 4;
+    pub(super) const COLOR_OUT: u32 = 5;
+    pub(super) const TEXCOORD_OUT: u32 = 6;
+    pub(super) const PIXEL_OUT: u32 = 8;
+}
+
+/// First of the three rows of the model-to-world matrix (`cModel`, register 58 in the stock
+/// vertex shaders' constant tables).
+const MODEL_MATRIX: u32 = 58;
+/// `cAmbientCubeX` (two registers: +X then -X, then Y, then Z; register 21 in the stock
+/// tables).
+const AMBIENT_CUBE: u32 = 21;
+
+/// `vs_2_0`: position as in the test shader, texcoord 0 passed through, and the engine's
+/// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
+///
+/// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
+/// face (+ or -) the normal points to on each axis.
+fn lit_vertex_tokens() -> Vec<u32> {
+    use asm::{
+        COLOR_OUT, CONST, DP3, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, SUB, TEMP, TEXCOORD_OUT,
+        dst, op, src, src_c,
+    };
+    // The register token of a `dcl` carries the write mask in the swizzle field.
+    let mut t = vec![
+        0xFFFE_0200,
+        // dcl_position v0, dcl_normal v1, dcl_texcoord0 v2
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(INPUT, 0, 0xF),
+        op(0x1F, 2),
+        0x8000_0003,
+        dst(INPUT, 1, 0xF),
+        op(0x1F, 2),
+        0x8000_0005,
+        dst(INPUT, 2, 0xF),
+    ];
+    // oPos = v0 * (c4..c7)
+    for (row, mask) in [(4, 1), (5, 2), (6, 4), (7, 8)] {
+        t.extend([
+            op(9, 3),
+            dst(POSITION_OUT, 0, mask),
+            src(INPUT, 0),
+            src(CONST, row),
+        ]);
+    }
+    // oT0.xy = v2
+    t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
+    // r0.xyz = world normal: dp3 with each model-matrix row
+    for row in 0..3 {
+        t.extend([
+            op(DP3, 3),
+            dst(TEMP, 0, 1 << row),
+            src(INPUT, 1),
+            src(CONST, MODEL_MATRIX + row),
+        ]);
+    }
+    // r1 = n * n
+    t.extend([op(MUL, 3), dst(TEMP, 1, 7), src(TEMP, 0), src(TEMP, 0)]);
+    // r2 = (n < 0) per component, using r2 = n - n as zero
+    t.extend([op(SUB, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 0)]);
+    t.extend([op(SLT, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 2)]);
+    // r4 = sum over axes of n_axis^2 * lerp(positive face, negative face, r2.axis)
+    for axis in 0..3 {
+        let positive = AMBIENT_CUBE + axis * 2;
+        t.extend([op(MOV, 2), dst(TEMP, 3, 7), src(CONST, positive + 1)]);
+        t.extend([
+            op(SUB, 3),
+            dst(TEMP, 3, 7),
+            src(TEMP, 3),
+            src(CONST, positive),
+        ]);
+        t.extend([
+            op(MAD, 4),
+            dst(TEMP, 3, 7),
+            src_c(TEMP, 2, axis),
+            src(TEMP, 3),
+            src(CONST, positive),
+        ]);
+        if axis == 0 {
+            t.extend([op(MUL, 3), dst(TEMP, 4, 7), src(TEMP, 3), src_c(TEMP, 1, 0)]);
+        } else {
+            t.extend([
+                op(MAD, 4),
+                dst(TEMP, 4, 7),
+                src(TEMP, 3),
+                src_c(TEMP, 1, axis),
+                src(TEMP, 4),
+            ]);
+        }
+    }
+    // oD0.xyz = r4
+    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 7), src(TEMP, 4)]);
+    t.push(0x0000_FFFF);
+    t
+}
+
+/// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
+fn lit_pixel_tokens() -> Vec<u32> {
+    use asm::{CONST, INPUT, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src};
+    vec![
+        0xFFFF_0200,
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(INPUT, 0, 0xF),
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 0, 3),
+        op(0x1F, 2),
+        0x9000_0000,
+        0xA00F_0800,
+        op(0x42, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEXTURE, 0),
+        0xA0E4_0800,
+        op(MUL, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEMP, 0),
+        src(CONST, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src(INPUT, 0),
+        op(MOV, 2),
+        dst(PIXEL_OUT, 0, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]
+}
 
 /// `vs_2_0`: transforms position by `c4..c7` (`cModelViewProj`, set by the engine) and passes
 /// texcoord 0 through.
@@ -111,9 +278,13 @@ fn single(bytecode: Vec<u8>) -> ShaderFile {
 pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     let vertex = single(to_bytes(&TEST_VERTEX_TOKENS));
     let pixel = single(to_bytes(&TEST_PIXEL_TOKENS));
+    let lit_vertex = single(to_bytes(&lit_vertex_tokens()));
+    let lit_pixel = single(to_bytes(&lit_pixel_tokens()));
     Ok(vec![
         (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
         (format!("{TEST_PIXEL_SHADER}.vcs"), pixel.to_bytes()?),
+        (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
+        (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ])
 }
 
@@ -139,12 +310,31 @@ mod tests {
         assert_eq!(at, tokens.len() - 1, "end token must be last");
     }
 
+    /// The encoder must reproduce the register tokens of the hand-written streams that are
+    /// known to work in game.
+    #[test]
+    fn encoder_matches_known_tokens() {
+        use super::asm::{
+            CONST, INPUT, PIXEL_OUT, POSITION_OUT, TEXCOORD_OUT, TEXTURE, dst, op, src,
+        };
+        assert_eq!(dst(POSITION_OUT, 0, 1), 0xC001_0000);
+        assert_eq!(dst(TEXCOORD_OUT, 0, 3), 0xE003_0000);
+        assert_eq!(dst(INPUT, 0, 0xF), 0x900F_0000);
+        assert_eq!(src(INPUT, 1), 0x90E4_0001);
+        assert_eq!(src(CONST, 4), 0xA0E4_0004);
+        assert_eq!(dst(PIXEL_OUT, 0, 0xF), 0x800F_0800);
+        assert_eq!(dst(TEXTURE, 0, 3), 0xB003_0000);
+        assert_eq!(op(9, 3), 0x0300_0009);
+    }
+
     #[test]
     fn token_streams_are_well_formed() {
         let files = files().unwrap();
         for (name, expected) in [
             (TEST_VERTEX_SHADER, 0xFFFE_0200),
             (TEST_PIXEL_SHADER, 0xFFFF_0200),
+            (LIT_VERTEX_SHADER, 0xFFFE_0200),
+            (LIT_PIXEL_SHADER, 0xFFFF_0200),
         ] {
             let bytes = &files.iter().find(|(n, _)| n.starts_with(name)).unwrap().1;
             let parsed = ShaderFile::from_bytes(bytes).unwrap();
