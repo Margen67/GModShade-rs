@@ -143,6 +143,21 @@ Lit materials also log `light state getter bytes ..., int getters ...` for their
 what the engine itself reports about lighting for the draw, which tells whether it has set up
 lights for our material at all. Please include those lines in the next report.
 
+### Lighting accuracy check
+
+The ambient cube now reacts to light, but the response to the prop's *angle* was wrong. To judge
+it without guessing, spawn `models/hunter/blocks/cube1x1x1.mdl` in a bright spot and compare:
+
+* `gmodshade/test_lit_s2` shows the world normal as colour: with correct world-space normals the
+  +X face is red, +Y green, +Z (top) blue and the other three faces black, **whatever the camera
+  angle**. Walk around it, then rotate it (`lua_run player.GetByID(1):GetEyeTrace().Entity:SetAngles(Angle(0,90,0))`
+  and again with `Angle(90,0,0)`): the colours should stay on the same *world* directions, not move
+  with the cube.
+* `gmodshade/test_lit` against `gmodshade/test_lit_transposed` (the same shader rotating the normal
+  by the transposed matrix). Tell me which one looks right when you rotate the cube.
+
+Report what the `_s2` faces look like at angle 0 and after each rotation.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 8] = [
+pub const LIT_VERTEX_STAGES: [&str; 9] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -27,6 +27,7 @@ pub const LIT_VERTEX_STAGES: [&str; 8] = [
     "gmodshade_lit6_vs20",
     "gmodshade_lit7_vs20",
     "gmodshade_lit8_vs20",
+    "gmodshade_lit9_vs20",
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -87,7 +88,41 @@ const AMBIENT_CUBE: u32 = 21;
 ///
 /// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
 /// face (+ or -) the normal points to on each axis. `stage` 1 to 8 return truncated debugging
-/// variants (see [`LIT_VERTEX_STAGES`]); 9 is the full shader.
+/// variants (see [`LIT_VERTEX_STAGES`]); 9 is the full shader, 10 the full shader with the matrix transposed (diagnostic).
+/// Appends the instructions that rotate the vertex normal (`v1`) by the model matrix into `r0`.
+///
+/// Normally each row of the matrix is dotted with the normal; with `transposed` the registers
+/// are treated as columns instead (`n.x * c58 + n.y * c59 + n.z * c60`), a diagnostic variant.
+fn push_world_normal(t: &mut Vec<u32>, transposed: bool) {
+    use asm::{CONST, DP3, INPUT, MAD, MUL, TEMP, dst, op, src, src_c};
+    if transposed {
+        t.extend([
+            op(MUL, 3),
+            dst(TEMP, 0, 0xF),
+            src(CONST, MODEL_MATRIX),
+            src_c(INPUT, 1, 0),
+        ]);
+        for row in 1..3 {
+            t.extend([
+                op(MAD, 4),
+                dst(TEMP, 0, 0xF),
+                src(CONST, MODEL_MATRIX + row),
+                src_c(INPUT, 1, row),
+                src(TEMP, 0),
+            ]);
+        }
+    } else {
+        for row in 0..3 {
+            t.extend([
+                op(DP3, 3),
+                dst(TEMP, 0, 1 << row),
+                src(INPUT, 1),
+                src(CONST, MODEL_MATRIX + row),
+            ]);
+        }
+    }
+}
+
 /// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
 fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
     tokens.extend([
@@ -101,8 +136,8 @@ fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
 
 fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     use asm::{
-        ADD, COLOR_OUT, CONST, DP3, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, TEMP, TEXCOORD_OUT,
-        dst, neg, op, src, src_c,
+        ADD, COLOR_OUT, CONST, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, TEMP, TEXCOORD_OUT, dst,
+        neg, op, src, src_c,
     };
     // The register token of a `dcl` carries the write mask in the swizzle field.
     let mut t = vec![
@@ -141,15 +176,7 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
         // Ladder stage 1: only the ambient cube's first register, to colour 0.
         return finish_with(t, src(CONST, AMBIENT_CUBE));
     }
-    // r0.xyz = world normal: dp3 with each model-matrix row
-    for row in 0..3 {
-        t.extend([
-            op(DP3, 3),
-            dst(TEMP, 0, 1 << row),
-            src(INPUT, 1),
-            src(CONST, MODEL_MATRIX + row),
-        ]);
-    }
+    push_world_normal(&mut t, stage == 10);
     // Complete r0 (w is unused) so that no instruction reads an unwritten component.
     t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
     if stage == 2 {
@@ -356,7 +383,8 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ];
-    for (stage, name) in (1..).zip(LIT_VERTEX_STAGES) {
+    // Stages 1 to 8 are the ladder; the ninth entry is the transposed-matrix diagnostic (stage 10).
+    for (stage, name) in (1..=8).chain([10]).zip(LIT_VERTEX_STAGES) {
         let file = single(to_bytes(&lit_vertex_tokens(stage)));
         files.push((format!("{name}.vcs"), file.to_bytes()?));
     }
