@@ -143,8 +143,9 @@ fn lit_vertex_tokens() -> Vec<u32> {
             ]);
         }
     }
-    // oD0.xyz = r4
-    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 7), src(TEMP, 4)]);
+    // oD0 = r4, with w set so every component of the output is written
+    t.extend([op(MOV, 2), dst(TEMP, 4, 8), src_c(TEMP, 1, 0)]);
+    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 4)]);
     t.push(0x0000_FFFF);
     t
 }

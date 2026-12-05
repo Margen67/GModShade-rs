@@ -402,10 +402,17 @@ extern "C" fn draw_elements(
             crate::api::apply_blend_state(shadow, flags);
             crate::api::enable_texture(shadow, 0, true);
             crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
-            let (vertex, pixel) = if lit {
-                (c"gmodshade_lit_vs20", c"gmodshade_lit_ps20")
+            // `GMODSHADE_LIT_VS_TEST` / `GMODSHADE_LIT_PS_TEST` swap that stage of a lit
+            // material for the test shader, to find which stage the engine rejects.
+            let vertex = if lit && std::env::var_os("GMODSHADE_LIT_VS_TEST").is_none() {
+                c"gmodshade_lit_vs20"
             } else {
-                (c"gmodshade_test_vs20", c"gmodshade_test_ps20")
+                c"gmodshade_test_vs20"
+            };
+            let pixel = if lit && std::env::var_os("GMODSHADE_LIT_PS_TEST").is_none() {
+                c"gmodshade_lit_ps20"
+            } else {
+                c"gmodshade_test_ps20"
             };
             crate::api::set_vertex_shader(shadow, vertex, 0);
             crate::api::set_pixel_shader(shadow, pixel, 0);

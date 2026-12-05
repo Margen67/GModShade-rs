@@ -89,6 +89,11 @@ Please report one of: lit shading that follows the world lighting (good); a unif
 (the constants are not filled, or the matrix rows are not); or a uniformly bright/unshaded prop
 (constants zero-normal). The console line `DrawElements: snapshot pass` shows the vertex format.
 
+First run: the engine printed `Failed to create shader` and drew nothing, so Direct3D rejected one
+of the two lit shaders. To find which, start the game with `GMODSHADE_LIT_VS_TEST=1` (lit pixel
+shader + test vertex shader) or `GMODSHADE_LIT_PS_TEST=1` (the reverse); the run without the
+error names the stage that was good.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
