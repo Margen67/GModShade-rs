@@ -265,8 +265,8 @@ fn vertex_format_flags(lit: bool) -> c_int {
         .unwrap_or(default)
 }
 
-/// The material's `$gmodshade_lit` value: 0 off, 1 the full lit shader, 2 to 7 the debugging
-/// ladder of truncated vertex shaders (stages 1 to 6).
+/// The material's `$gmodshade_lit` value: 0 off, 1 the full lit shader, 2 to 9 the debugging
+/// ladder of truncated vertex shaders (stages 1 to 8).
 ///
 /// # Safety
 ///
@@ -279,13 +279,15 @@ unsafe fn lit_level(params: Vars) -> c_int {
 }
 
 /// Vertex shader names for the debugging ladder, indexed by stage minus one.
-const LIT_STAGE_SHADERS: [&CStr; 6] = [
+const LIT_STAGE_SHADERS: [&CStr; 8] = [
     c"gmodshade_lit1_vs20",
     c"gmodshade_lit2_vs20",
     c"gmodshade_lit3_vs20",
     c"gmodshade_lit4_vs20",
     c"gmodshade_lit5_vs20",
     c"gmodshade_lit6_vs20",
+    c"gmodshade_lit7_vs20",
+    c"gmodshade_lit8_vs20",
 ];
 
 /// Index of `$color` in the base parameters.

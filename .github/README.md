@@ -113,6 +113,8 @@ not the cause. The ladder is now finer, one new instruction per stage after the 
 | `gmodshade/test_lit_s3` | `mul` | normal squared |
 | `gmodshade/test_lit_s4` | `sub` | black (zero vector) |
 | `gmodshade/test_lit_s5` | `slt` | 1 where the normal is negative |
+| `gmodshade/test_lit_s7` | (shows register) | `c27`, the first light register |
+| `gmodshade/test_lit_s8` | (shows register) | `c22`, the ambient cube's -X face |
 | `gmodshade/test_lit_s6` | `mov`/`sub`/`mad`/`mul` with `c21..c26` | one axis of the cube |
 
 Apply each to a prop and report which print `Failed to create shader`.

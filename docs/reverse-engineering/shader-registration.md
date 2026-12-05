@@ -211,3 +211,11 @@ feed `lea edx,[rcx+rax*4]` into slot 40 (`SetVertexShaderIndex`), so it is the l
 `edx = 21`, the `cAmbientCubeX` register. Slot 30 (`+0xf0`) is called with register 52
 (`cDetailTexCoordTransform`), so slot 30 is the vertex-shader constant setter beside slot 31
 (pixel). Nothing found sets `cModel` (c58); how it gets filled is open. All names are inferred.
+
+### Light state seen in game (build daf36c7)
+
+For a lit-material prop the light-state getter (slot 79) returned `[count:u32, 01, 00, 00, 00]`:
+the first dword was 0 in a dark area on every draw and alternated 0/2 between draws in a bright
+area; byte 4 was 1 throughout. Slot 4 returned 1 and slot 34 returned 0 on every draw. So the
+engine does hold a light state for our draws (an ambient flag and up to 2 lights); whether it
+reaches our vertex constants is what stages 7 and 8 of the ladder test.

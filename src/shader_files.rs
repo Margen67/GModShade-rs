@@ -18,13 +18,15 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 6] = [
+pub const LIT_VERTEX_STAGES: [&str; 8] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
     "gmodshade_lit4_vs20",
     "gmodshade_lit5_vs20",
     "gmodshade_lit6_vs20",
+    "gmodshade_lit7_vs20",
+    "gmodshade_lit8_vs20",
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -84,8 +86,8 @@ const AMBIENT_CUBE: u32 = 21;
 /// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
 ///
 /// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
-/// face (+ or -) the normal points to on each axis. `stage` 1 to 6 return truncated debugging
-/// variants (see [`LIT_VERTEX_STAGES`]); 7 is the full shader.
+/// face (+ or -) the normal points to on each axis. `stage` 1 to 8 return truncated debugging
+/// variants (see [`LIT_VERTEX_STAGES`]); 9 is the full shader.
 /// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
 fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
     tokens.extend([
@@ -127,6 +129,14 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     }
     // oT0.xy = v2
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
+    // Ladder stages 7 and 8 show a register directly: c27 (the first light register) and c22
+    // (the ambient cube's -X face).
+    if stage == 7 {
+        return finish_with(t, src(CONST, 27));
+    }
+    if stage == 8 {
+        return finish_with(t, src(CONST, AMBIENT_CUBE + 1));
+    }
     if stage == 1 {
         // Ladder stage 1: only the ambient cube's first register, to colour 0.
         return finish_with(t, src(CONST, AMBIENT_CUBE));
@@ -338,7 +348,7 @@ fn single(bytecode: Vec<u8>) -> ShaderFile {
 pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     let vertex = single(to_bytes(&TEST_VERTEX_TOKENS));
     let pixel = single(to_bytes(&TEST_PIXEL_TOKENS));
-    let lit_vertex = single(to_bytes(&lit_vertex_tokens(7)));
+    let lit_vertex = single(to_bytes(&lit_vertex_tokens(9)));
     let lit_pixel = single(to_bytes(&lit_pixel_tokens()));
     let mut files = vec![
         (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
