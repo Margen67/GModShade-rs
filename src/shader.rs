@@ -443,6 +443,9 @@ extern "C" fn draw_elements(
         unsafe {
             crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
+            if lit && std::env::var_os("GMODSHADE_SKIP_AMBIENT_CUBE").is_none() {
+                crate::api::load_ambient_cube(api, 21);
+            }
             crate::api::set_vertex_shader_index(api, 0);
             crate::api::draw_snapshot();
         }

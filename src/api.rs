@@ -35,6 +35,11 @@ const API_SET_PIXEL_SHADER_CONSTANT: usize = 31;
 /// `IShaderDynamicAPI::SetVertexShaderIndex(i)`. Inferred: the only dynamic-state call that
 /// every stock shader makes (slot 40); shaders with a second index also call slot 41.
 const API_SET_VERTEX_SHADER_INDEX: usize = 40;
+/// Dynamic API call that loads the ambient cube into six vertex shader registers starting at
+/// the given one. Evidence: the stock lit draw function in `stdshader_dx9.dll` (RVA 0x63faf)
+/// calls slot 45 with the single argument 21, which is where the lit vertex shaders' constant
+/// tables put `cAmbientCubeX`. Name inferred; that it fills the registers is to be verified.
+const API_SET_AMBIENT_CUBE: usize = 45;
 /// `IShaderSystem::BindTexture(sampler, texture, frame)`. Evidence: the game's bind helper
 /// calls slot 2 with exactly those arguments.
 const SYSTEM_BIND_TEXTURE: usize = 2;
@@ -268,6 +273,20 @@ pub(crate) unsafe fn set_vertex_shader_index(api: *const c_void, index: c_int) {
     // SAFETY: forwarded contract.
     unsafe {
         function(api, index);
+    }
+}
+
+/// Loads the engine's ambient cube into the vertex shader registers from `first_register`.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`.
+pub(crate) unsafe fn load_ambient_cube(api: *const c_void, first_register: c_int) {
+    // SAFETY: the slot takes one integer (see the constant's evidence).
+    let function: SetIndexFn = unsafe { method(api, API_SET_AMBIENT_CUBE) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        function(api, first_register);
     }
 }
 

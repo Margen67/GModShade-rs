@@ -200,3 +200,14 @@ registers by combo), `cModel` at c58 (3 registers, up to 159 with skinning), `cV
 `cFogParams` c16, `g_nLightCountRegister` is integer register i0. Which of these the engine fills
 for a custom shader's draw, and whether the stock `cViewProj` slot differs from the `c4..c7`
 `cModelViewProj` our shader uses, is **not yet verified** in game.
+
+### Stock lit draw function (stdshader_dx9.dll, around RVA 0x63800-0x64030)
+
+Calls on the `IShaderDynamicAPI` object, by vtable offset: `+0x278` (slot 79) with a pointer to
+a small struct (dword, byte, two more bytes) is a getter that fills it; the same struct's fields
+feed `lea edx,[rcx+rax*4]` into slot 40 (`SetVertexShaderIndex`), so it is the light state
+(count, ambient, static) used to pick the dynamic combo; `+0x20` (slot 4) and `+0x110`
+(slot 34) return ints (likely bone count and light combo); `+0x168` (slot 45) is called with
+`edx = 21`, the `cAmbientCubeX` register. Slot 30 (`+0xf0`) is called with register 52
+(`cDetailTexCoordTransform`), so slot 30 is the vertex-shader constant setter beside slot 31
+(pixel). Nothing found sets `cModel` (c58); how it gets filled is open. All names are inferred.
