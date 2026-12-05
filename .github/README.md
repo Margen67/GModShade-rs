@@ -102,10 +102,20 @@ mask), `_s4` (adds one axis of the cube). Apply each to a prop and report which 
 `Failed to create shader`. The ones that draw show their intermediate value as a colour (the
 numbers are meaningless as lighting).
 
-Ladder result: `_s1` and `_s2` drew, `_s3` and `_s4` (and the full shader) were rejected. The
-first thing `_s3` does that `_s2` did not is read `r0` without `r0.w` ever having been written, so
-the shaders now write every component of every temporary before reading it. Please retry the
-four ladder materials and `gmodshade/test_lit`.
+Ladder result so far: `_s1` and `_s2` drew; the earlier `_s3` (which then did `mul`, `sub` and
+`slt` together) was rejected even after every temporary component was written first, so that was
+not the cause. The ladder is now finer, one new instruction per stage after the world normal:
+
+| material | adds | shows as colour |
+| --- | --- | --- |
+| `gmodshade/test_lit_s1` | reads `c21` | first ambient-cube register |
+| `gmodshade/test_lit_s2` | `dp3` with the model matrix | world normal |
+| `gmodshade/test_lit_s3` | `mul` | normal squared |
+| `gmodshade/test_lit_s4` | `sub` | black (zero vector) |
+| `gmodshade/test_lit_s5` | `slt` | 1 where the normal is negative |
+| `gmodshade/test_lit_s6` | `mov`/`sub`/`mad`/`mul` with `c21..c26` | one axis of the cube |
+
+Apply each to a prop and report which print `Failed to create shader`.
 
 ## Building
 
