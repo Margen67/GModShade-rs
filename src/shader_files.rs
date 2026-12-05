@@ -48,12 +48,17 @@ mod asm {
     pub(super) const fn src_c(kind: u32, number: u32, component: u32) -> u32 {
         reg(kind, number, component * 0x55)
     }
+    /// A source register token with the negate modifier (`-src`), as the HLSL compiler writes
+    /// subtraction: the shipped shaders contain `add` with a negated source and no `sub`.
+    pub(super) const fn neg(token: u32) -> u32 {
+        token | 0x0100_0000
+    }
     /// An instruction token: `opcode` with `operands` operand tokens.
     pub(super) const fn op(opcode: u32, operands: u32) -> u32 {
         opcode | (operands << 24)
     }
     pub(super) const MOV: u32 = 1;
-    pub(super) const SUB: u32 = 3;
+    pub(super) const ADD: u32 = 2;
     pub(super) const MAD: u32 = 4;
     pub(super) const MUL: u32 = 5;
     pub(super) const DP3: u32 = 8;
@@ -81,10 +86,21 @@ const AMBIENT_CUBE: u32 = 21;
 /// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
 /// face (+ or -) the normal points to on each axis. `stage` 1 to 6 return truncated debugging
 /// variants (see [`LIT_VERTEX_STAGES`]); 7 is the full shader.
+/// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
+fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
+    tokens.extend([
+        asm::op(asm::MOV, 2),
+        asm::dst(asm::COLOR_OUT, 0, 0xF),
+        source,
+        0x0000_FFFF,
+    ]);
+    tokens
+}
+
 fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     use asm::{
-        COLOR_OUT, CONST, DP3, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, SUB, TEMP, TEXCOORD_OUT,
-        dst, op, src, src_c,
+        ADD, COLOR_OUT, CONST, DP3, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, TEMP, TEXCOORD_OUT,
+        dst, neg, op, src, src_c,
     };
     // The register token of a `dcl` carries the write mask in the swizzle field.
     let mut t = vec![
@@ -113,9 +129,7 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
     if stage == 1 {
         // Ladder stage 1: only the ambient cube's first register, to colour 0.
-        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(CONST, AMBIENT_CUBE)]);
-        t.push(0x0000_FFFF);
-        return t;
+        return finish_with(t, src(CONST, AMBIENT_CUBE));
     }
     // r0.xyz = world normal: dp3 with each model-matrix row
     for row in 0..3 {
@@ -130,32 +144,29 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
     if stage == 2 {
         // Ladder stage 2: the world normal to colour 0.
-        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 0)]);
-        t.push(0x0000_FFFF);
-        return t;
+        return finish_with(t, src(TEMP, 0));
     }
     // r1 = n * n
     t.extend([op(MUL, 3), dst(TEMP, 1, 0xF), src(TEMP, 0), src(TEMP, 0)]);
     if stage == 3 {
         // Ladder stage 3: n * n to colour 0.
-        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 1)]);
-        t.push(0x0000_FFFF);
-        return t;
+        return finish_with(t, src(TEMP, 1));
     }
-    // r2 = (n < 0) per component, using r2 = n - n as zero
-    t.extend([op(SUB, 3), dst(TEMP, 2, 0xF), src(TEMP, 0), src(TEMP, 0)]);
+    // r2 = (n < 0) per component, using r2 = n + (-n) as zero (no `sub`: see `asm::neg`)
+    t.extend([
+        op(ADD, 3),
+        dst(TEMP, 2, 0xF),
+        src(TEMP, 0),
+        neg(src(TEMP, 0)),
+    ]);
     if stage == 4 {
         // Ladder stage 4: the zero vector from `sub` to colour 0.
-        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 2)]);
-        t.push(0x0000_FFFF);
-        return t;
+        return finish_with(t, src(TEMP, 2));
     }
     t.extend([op(SLT, 3), dst(TEMP, 2, 0xF), src(TEMP, 0), src(TEMP, 2)]);
     if stage == 5 {
         // Ladder stage 5: the "is negative" mask to colour 0.
-        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 2)]);
-        t.push(0x0000_FFFF);
-        return t;
+        return finish_with(t, src(TEMP, 2));
     }
     let axes = if stage == 6 { 1 } else { 3 };
     // r4 = sum over axes of n_axis^2 * lerp(positive face, negative face, r2.axis)
@@ -163,10 +174,10 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
         let positive = AMBIENT_CUBE + axis * 2;
         t.extend([op(MOV, 2), dst(TEMP, 3, 0xF), src(CONST, positive + 1)]);
         t.extend([
-            op(SUB, 3),
+            op(ADD, 3),
             dst(TEMP, 3, 0xF),
             src(TEMP, 3),
-            src(CONST, positive),
+            neg(src(CONST, positive)),
         ]);
         t.extend([
             op(MAD, 4),

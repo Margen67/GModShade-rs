@@ -117,6 +117,10 @@ not the cause. The ladder is now finer, one new instruction per stage after the 
 
 Apply each to a prop and report which print `Failed to create shader`.
 
+Result: `_s1` to `_s3` drew; `_s4` (`sub`) was rejected. The shipped shaders contain no `sub`
+(the compiler writes `add` with a negated source), so the lit shaders now do the same; please
+retest `_s4` to `_s6` and `gmodshade/test_lit`.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
