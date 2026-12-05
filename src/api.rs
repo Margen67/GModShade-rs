@@ -301,6 +301,34 @@ pub(crate) unsafe fn commit_ambient_cube(api: *const c_void) {
     }
 }
 
+/// What the engine reports about lighting for the draw in progress, for diagnostics: the first
+/// eight bytes of the light-state getter's struct and the two int getters' results.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass of a draw.
+pub(crate) unsafe fn probe_light_state(api: *const c_void) -> ([u8; 8], [c_int; 2]) {
+    type GetStateFn = unsafe extern "C" fn(*const c_void, *mut u8);
+    type GetIntFn = unsafe extern "C" fn(*const c_void) -> c_int;
+    // The stock code zeroes eight bytes; give the engine more room in case it writes further.
+    let mut state = [0_u8; 32];
+    // SAFETY: the slot takes a pointer to a writable struct (see the constant's evidence).
+    let getter: GetStateFn = unsafe { method(api, API_GET_LIGHT_STATE) };
+    // SAFETY: forwarded contract; the buffer is larger than the struct the stock code passes.
+    unsafe {
+        getter(api, state.as_mut_ptr());
+    }
+    let ints = API_INT_GETTERS.map(|slot| {
+        // SAFETY: the slot takes nothing and returns an int (see the constant's evidence).
+        let getter: GetIntFn = unsafe { method(api, slot) };
+        // SAFETY: forwarded contract.
+        unsafe { getter(api) }
+    });
+    let mut head = [0_u8; 8];
+    head.copy_from_slice(&state[..8]);
+    (head, ints)
+}
+
 /// `IShaderSystem::TakeSnapshot`: turns the state set on the shadow into a render state.
 ///
 /// Does nothing if the engine has not connected yet.
