@@ -167,7 +167,10 @@ as white, using `IMaterialVar::IsDefined`. User-tested (1363125/53bb313): the ra
 `$translucent` = 0x200000, `$model` = 0x800), so the layout read is right but the values are
 replaced; working explanation: the engine writes the entity's render colour/alpha into `$color`
 and `$alpha` for models, and VMT tints use `$color2` (index 11 of the same base table). Now `c0`
-= `$color` x `$color2`, `$alpha`. Not yet done: `$alphatest`.
+= `$color` x `$color2`, `$alpha`. Confirmed in game (2191b91): `$color2` from the VMT tints (green grid), `SetColor` on the entity
+changes the prop's colour, `$translucent` with `SetRenderMode(RENDERMODE_TRANSCOLOR)` and
+`SetColor(..., 128)` gives half transparency (the alpha only arrives with `SetColor`), and
+`$additive` adds light. Not yet done: `$alphatest`.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 
