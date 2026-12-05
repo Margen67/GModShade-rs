@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 9] = [
+pub const LIT_VERTEX_STAGES: [&str; 13] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -28,6 +28,10 @@ pub const LIT_VERTEX_STAGES: [&str; 9] = [
     "gmodshade_lit7_vs20",
     "gmodshade_lit8_vs20",
     "gmodshade_lit9_vs20",
+    "gmodshade_lit10_vs20",
+    "gmodshade_lit11_vs20",
+    "gmodshade_lit12_vs20",
+    "gmodshade_lit13_vs20",
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -171,6 +175,13 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     }
     if stage == 8 {
         return finish_with(t, src(CONST, AMBIENT_CUBE + 1));
+    }
+    // Diagnostic stages 11 to 14 show an input raw: the vertex normal (v1), then c58, c59, c60.
+    if stage == 11 {
+        return finish_with(t, src(INPUT, 1));
+    }
+    if (12..=14).contains(&stage) {
+        return finish_with(t, src(CONST, MODEL_MATRIX + stage - 12));
     }
     if stage == 1 {
         // Ladder stage 1: only the ambient cube's first register, to colour 0.
@@ -383,8 +394,9 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ];
-    // Stages 1 to 8 are the ladder; the ninth entry is the transposed-matrix diagnostic (stage 10).
-    for (stage, name) in (1..=8).chain([10]).zip(LIT_VERTEX_STAGES) {
+    // Stages 1 to 8 are the ladder; the rest are diagnostics (10 transposed matrix, 11 raw normal,
+    // 12 to 14 the raw matrix registers).
+    for (stage, name) in (1..=8).chain([10, 11, 12, 13, 14]).zip(LIT_VERTEX_STAGES) {
         let file = single(to_bytes(&lit_vertex_tokens(stage)));
         files.push((format!("{name}.vcs"), file.to_bytes()?));
     }

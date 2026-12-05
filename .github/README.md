@@ -158,6 +158,13 @@ it without guessing, spawn `models/hunter/blocks/cube1x1x1.mdl` in a bright spot
 
 Report what the `_s2` faces look like at angle 0 and after each rotation.
 
+Result of that check (build 36c79f2): after rotating the cube, `test_lit_s2` showed *one flat
+colour on every face* (cyan, then yellow), so the normal reaching the shader did not vary per
+face. Raw-input diagnostics: `gmodshade/test_lit_raw_normal` shows the vertex normal itself as a
+colour (faces should be coloured by direction: +X red, +Y green, +Z blue, others black), and
+`gmodshade/test_lit_c58`, `_c59`, `_c60` show each model-matrix register as a colour. Please apply
+all four to the cube (unrotated first, then rotated with `Angle(0,90,0)`) and describe each.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
