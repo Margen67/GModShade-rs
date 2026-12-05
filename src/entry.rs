@@ -22,6 +22,7 @@ type CreateInterfaceFn = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut
 /// nothing to do, otherwise loads it now through the engine's own `LoadShaderDLL`.
 pub(crate) fn open() {
     log::info(&format!("module loaded, build {}", crate::BUILD));
+    log::report_debug_variables();
     // SAFETY: a valid NUL-terminated module name.
     if !unsafe { GetModuleHandleA(SHADER_DLL.as_ptr().cast()) }.is_null() {
         log::info("shader DLL was loaded by the engine at start-up");

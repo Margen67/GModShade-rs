@@ -48,6 +48,7 @@ extern "C" fn connect(
     factory: *const c_void,
     is_material_system: bool,
 ) -> bool {
+    crate::log::report_debug_variables();
     crate::log::info(&format!(
         "shader DLL connected (is_material_system = {is_material_system})"
     ));

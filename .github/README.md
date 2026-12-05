@@ -129,6 +129,18 @@ and say what *colour* each is (black, white, grey, tinted?) and whether `test_li
 with the lighting. The model matrix rows (`c58..c60`), used for the normal, are not yet known to
 be filled.
 
+### Debug variables
+
+The module logs, at start-up, `debug variables: none set (all defaults)` or
+`WARNING: debug variables changed from their defaults: ...` listing every `GMODSHADE_*`
+environment variable that is set (`GMODSHADE_VERTEX_FORMAT`, `GMODSHADE_SKIP_RESET`,
+`GMODSHADE_LIT_VS_TEST`, `GMODSHADE_LIT_PS_TEST`, `GMODSHADE_SKIP_AMBIENT_CUBE`, ...). Check that
+line before trusting a test.
+
+Lit materials also log `light state getter bytes ..., int getters ...` for their first draws:
+what the engine itself reports about lighting for the draw, which tells whether it has set up
+lights for our material at all. Please include those lines in the next report.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

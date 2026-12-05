@@ -40,6 +40,14 @@ const API_SET_VERTEX_SHADER_INDEX: usize = 40;
 /// calls slot 45 with the single argument 21, which is where the lit vertex shaders' constant
 /// tables put `cAmbientCubeX`. Name inferred; that it fills the registers is to be verified.
 const API_SET_AMBIENT_CUBE: usize = 45;
+/// Dynamic API getter that fills a small struct; the stock lit draw function passes a pointer to
+/// eight zeroed bytes (a dword and three bytes) and turns the result into the vertex shader
+/// index, so it is taken to be the current light state (RVA 0x6387b, slot 79). Name inferred.
+const API_GET_LIGHT_STATE: usize = 79;
+/// Two dynamic API getters called without arguments, returning ints, just before the stock lit
+/// draw function builds its vertex shader index (RVA 0x63887 slot 4, RVA 0x63894 slot 34).
+/// Their meaning is not established; they are only read for diagnostics.
+const API_INT_GETTERS: [usize; 2] = [4, 34];
 /// `IShaderSystem::BindTexture(sampler, texture, frame)`. Evidence: the game's bind helper
 /// calls slot 2 with exactly those arguments.
 const SYSTEM_BIND_TEXTURE: usize = 2;
@@ -288,6 +296,34 @@ pub(crate) unsafe fn load_ambient_cube(api: *const c_void, first_register: c_int
     unsafe {
         function(api, first_register);
     }
+}
+
+/// What the engine reports about lighting for the draw in progress, for diagnostics: the first
+/// eight bytes of the light-state getter's struct and the two int getters' results.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass of a draw.
+pub(crate) unsafe fn probe_light_state(api: *const c_void) -> ([u8; 8], [c_int; 2]) {
+    type GetStateFn = unsafe extern "C" fn(*const c_void, *mut u8);
+    type GetIntFn = unsafe extern "C" fn(*const c_void) -> c_int;
+    // The stock code zeroes eight bytes; give the engine more room in case it writes further.
+    let mut state = [0_u8; 32];
+    // SAFETY: the slot takes a pointer to a writable struct (see the constant's evidence).
+    let getter: GetStateFn = unsafe { method(api, API_GET_LIGHT_STATE) };
+    // SAFETY: forwarded contract; the buffer is larger than the struct the stock code passes.
+    unsafe {
+        getter(api, state.as_mut_ptr());
+    }
+    let ints = API_INT_GETTERS.map(|slot| {
+        // SAFETY: the slot takes nothing and returns an int (see the constant's evidence).
+        let getter: GetIntFn = unsafe { method(api, slot) };
+        // SAFETY: forwarded contract.
+        unsafe { getter(api) }
+    });
+    let mut head = [0_u8; 8];
+    head.copy_from_slice(&state[..8]);
+    (head, ints)
 }
 
 /// `IShaderSystem::TakeSnapshot`: turns the state set on the shadow into a render state.
