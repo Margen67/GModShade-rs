@@ -265,17 +265,26 @@ fn vertex_format_flags(lit: bool) -> c_int {
         .unwrap_or(default)
 }
 
-/// Whether the material asks for lighting with `$gmodshade_lit`.
+/// The material's `$gmodshade_lit` value: 0 off, 1 the full lit shader, 2 to 5 the debugging
+/// ladder of truncated vertex shaders (stages 1 to 4).
 ///
 /// # Safety
 ///
 /// `params` must be the engine's parameter array for this material.
-unsafe fn is_lit(params: Vars) -> bool {
+unsafe fn lit_level(params: Vars) -> c_int {
     // SAFETY: the array has `BASE_PARAMS.len()` elements, including `LIT_PARAM`.
     let var = unsafe { params.add(LIT_PARAM).read() };
     // SAFETY: a non-null element points at a live `IMaterialVar`.
-    unsafe { var.as_ref() }.is_some_and(|var| var.int_value != 0)
+    unsafe { var.as_ref() }.map_or(0, |var| var.int_value)
 }
+
+/// Vertex shader names for the debugging ladder, indexed by stage minus one.
+const LIT_STAGE_SHADERS: [&CStr; 4] = [
+    c"gmodshade_lit1_vs20",
+    c"gmodshade_lit2_vs20",
+    c"gmodshade_lit3_vs20",
+    c"gmodshade_lit4_vs20",
+];
 
 /// Index of `$color` in the base parameters.
 const COLOR_PARAM: usize = 4;
@@ -373,7 +382,8 @@ extern "C" fn draw_elements(
     static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
     static DRAWS: AtomicU32 = AtomicU32::new(0);
     // SAFETY: `params` is the engine's parameter array.
-    let lit = unsafe { is_lit(params) };
+    let level = unsafe { lit_level(params) };
+    let lit = level != 0;
     if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
         crate::log::info(&format!(
             "DrawElements: snapshot pass (modulation flags {modulation_flags:#x}, \
@@ -404,10 +414,16 @@ extern "C" fn draw_elements(
             crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
             // `GMODSHADE_LIT_VS_TEST` / `GMODSHADE_LIT_PS_TEST` swap that stage of a lit
             // material for the test shader, to find which stage the engine rejects.
-            let vertex = if lit && std::env::var_os("GMODSHADE_LIT_VS_TEST").is_none() {
-                c"gmodshade_lit_vs20"
-            } else {
+            let vertex = if !lit || std::env::var_os("GMODSHADE_LIT_VS_TEST").is_some() {
                 c"gmodshade_test_vs20"
+            } else if level >= 2 {
+                usize::try_from(level - 2)
+                    .ok()
+                    .and_then(|stage| LIT_STAGE_SHADERS.get(stage))
+                    .copied()
+                    .unwrap_or(c"gmodshade_lit_vs20")
+            } else {
+                c"gmodshade_lit_vs20"
             };
             let pixel = if lit && std::env::var_os("GMODSHADE_LIT_PS_TEST").is_none() {
                 c"gmodshade_lit_ps20"

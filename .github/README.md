@@ -94,6 +94,14 @@ of the two lit shaders. To find which, start the game with `GMODSHADE_LIT_VS_TES
 shader + test vertex shader) or `GMODSHADE_LIT_PS_TEST=1` (the reverse); the run without the
 error names the stage that was good.
 
+Result of that bisect: the lit pixel shader is accepted, the lit **vertex** shader is rejected
+(`GMODSHADE_LIT_VS_TEST=1` draws, always bright). To find the offending instruction there is a
+ladder of truncated vertex shaders, each with its own material: `gmodshade/test_lit_s1` (reads
+the first ambient-cube register), `_s2` (adds the world normal), `_s3` (adds n² and the sign
+mask), `_s4` (adds one axis of the cube). Apply each to a prop and report which print
+`Failed to create shader`. The ones that draw show their intermediate value as a colour (the
+numbers are meaningless as lighting).
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

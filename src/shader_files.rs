@@ -16,6 +16,14 @@ pub const TEST_VERTEX_SHADER: &str = "gmodshade_test_vs20";
 pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 /// Name of the lit vertex shader.
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
+/// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
+/// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
+pub const LIT_VERTEX_STAGES: [&str; 4] = [
+    "gmodshade_lit1_vs20",
+    "gmodshade_lit2_vs20",
+    "gmodshade_lit3_vs20",
+    "gmodshade_lit4_vs20",
+];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
 
@@ -69,8 +77,9 @@ const AMBIENT_CUBE: u32 = 21;
 /// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
 ///
 /// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
-/// face (+ or -) the normal points to on each axis.
-fn lit_vertex_tokens() -> Vec<u32> {
+/// face (+ or -) the normal points to on each axis. `stage` 1 to 4 return truncated debugging
+/// variants (see [`LIT_VERTEX_STAGES`]); 5 is the full shader.
+fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     use asm::{
         COLOR_OUT, CONST, DP3, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, SUB, TEMP, TEXCOORD_OUT,
         dst, op, src, src_c,
@@ -100,6 +109,12 @@ fn lit_vertex_tokens() -> Vec<u32> {
     }
     // oT0.xy = v2
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
+    if stage == 1 {
+        // Ladder stage 1: only the ambient cube's first register, to colour 0.
+        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(CONST, AMBIENT_CUBE)]);
+        t.push(0x0000_FFFF);
+        return t;
+    }
     // r0.xyz = world normal: dp3 with each model-matrix row
     for row in 0..3 {
         t.extend([
@@ -109,13 +124,28 @@ fn lit_vertex_tokens() -> Vec<u32> {
             src(CONST, MODEL_MATRIX + row),
         ]);
     }
+    if stage == 2 {
+        // Ladder stage 2: the world normal to colour 0.
+        t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
+        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 0)]);
+        t.push(0x0000_FFFF);
+        return t;
+    }
     // r1 = n * n
     t.extend([op(MUL, 3), dst(TEMP, 1, 7), src(TEMP, 0), src(TEMP, 0)]);
     // r2 = (n < 0) per component, using r2 = n - n as zero
     t.extend([op(SUB, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 0)]);
     t.extend([op(SLT, 3), dst(TEMP, 2, 7), src(TEMP, 0), src(TEMP, 2)]);
+    if stage == 3 {
+        // Ladder stage 3: the "is negative" mask to colour 0.
+        t.extend([op(MOV, 2), dst(TEMP, 2, 8), src_c(TEMP, 1, 0)]);
+        t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 2)]);
+        t.push(0x0000_FFFF);
+        return t;
+    }
+    let axes = if stage == 4 { 1 } else { 3 };
     // r4 = sum over axes of n_axis^2 * lerp(positive face, negative face, r2.axis)
-    for axis in 0..3 {
+    for axis in 0..axes {
         let positive = AMBIENT_CUBE + axis * 2;
         t.extend([op(MOV, 2), dst(TEMP, 3, 7), src(CONST, positive + 1)]);
         t.extend([
@@ -279,12 +309,28 @@ fn single(bytecode: Vec<u8>) -> ShaderFile {
 pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     let vertex = single(to_bytes(&TEST_VERTEX_TOKENS));
     let pixel = single(to_bytes(&TEST_PIXEL_TOKENS));
-    let lit_vertex = single(to_bytes(&lit_vertex_tokens()));
+    let lit_vertex = single(to_bytes(&lit_vertex_tokens(5)));
     let lit_pixel = single(to_bytes(&lit_pixel_tokens()));
     Ok(vec![
         (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
         (format!("{TEST_PIXEL_SHADER}.vcs"), pixel.to_bytes()?),
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
+        (
+            format!("{}.vcs", LIT_VERTEX_STAGES[0]),
+            single(to_bytes(&lit_vertex_tokens(1))).to_bytes()?,
+        ),
+        (
+            format!("{}.vcs", LIT_VERTEX_STAGES[1]),
+            single(to_bytes(&lit_vertex_tokens(2))).to_bytes()?,
+        ),
+        (
+            format!("{}.vcs", LIT_VERTEX_STAGES[2]),
+            single(to_bytes(&lit_vertex_tokens(3))).to_bytes()?,
+        ),
+        (
+            format!("{}.vcs", LIT_VERTEX_STAGES[3]),
+            single(to_bytes(&lit_vertex_tokens(4))).to_bytes()?,
+        ),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ])
 }
