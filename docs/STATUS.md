@@ -20,3 +20,4 @@ Static findings and the open questions: `reverse-engineering/shader-registration
    (`src/shader.rs`, blend table in `src/flag_state.rs`); `$alphatest` and more parameters are open.
 2. Lighting: ambient cube vertex shader written (`test_lit`), awaiting in-game result; then local lights, then skinning, world/lightmaps, decals, flashlights.
 3. Lua API, reload/lifecycle.
+4. Shader model 3.0 (`vs_3_0`/`ps_3_0`): not mentioned anywhere yet; everything generated so far is `vs_2_0`/`ps_2_0`. Check which models the stock `.vcs` files use, whether the engine accepts a 3.0 token from our `.vcs` files, and whether it is needed for local lights (more instructions and constants, dynamic flow control). Do this once the 2.0 lighting is accurate, or earlier if local lights do not fit in 2.0.
