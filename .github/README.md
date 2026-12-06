@@ -196,6 +196,13 @@ three `dp3` rows is fine; `test_lit_s2` (which adds `nrm r0.xyz, r0`) is still r
 reads and writes the same register, which Direct3D probably refuses; the next build normalises
 into a separate register. Re-test `test_lit_s2`, `test_lit_full_world` and `test_lit`.
 
+Result (build c28f51a): **the full lit vertex shader is accepted** (`test_lit_s2`,
+`_full_world`, `test_lit` all create; the `nrm` fix was right) and `test_lit` reacts to light but
+is dark. Likely cause: the engine's ambient cube is linear while this shader writes straight to the
+back buffer, so mid-tones come out too dark. The next build gamma-encodes the lighting (`pow` 1/2.2)
+in the pixel shader before it multiplies the texture. Not yet checked in game. The light-state
+getter reports one light in the scene; local lights (`c27..`) are still not evaluated.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

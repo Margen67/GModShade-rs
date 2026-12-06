@@ -424,9 +424,12 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
 }
 
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
+/// The constant register holding 1/2.2 in the lit pixel shader (defined in the shader itself).
+const GAMMA_CONSTANT: u32 = 30;
+
 fn lit_pixel_tokens() -> Vec<u32> {
-    use asm::{CONST, INPUT, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src};
-    vec![
+    use asm::{CONST, DEF, INPUT, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src, src_c};
+    let mut t = vec![
         0xFFFF_0200,
         op(0x1F, 2),
         0x8000_0000,
@@ -437,6 +440,13 @@ fn lit_pixel_tokens() -> Vec<u32> {
         op(0x1F, 2),
         0x9000_0000,
         0xA00F_0800,
+        // def c30 = 1/2.2: the engine's lighting is linear, the texture is sampled as stored
+        // (gamma), so the lighting is gamma-encoded before it multiplies the texture.
+        op(DEF, 5),
+        dst(CONST, GAMMA_CONSTANT, 0xF),
+    ];
+    t.extend([1.0_f32 / 2.2; 4].map(f32::to_bits));
+    t.extend([
         op(0x42, 3),
         dst(TEMP, 0, 0xF),
         src(TEXTURE, 0),
@@ -445,15 +455,27 @@ fn lit_pixel_tokens() -> Vec<u32> {
         dst(TEMP, 0, 0xF),
         src(TEMP, 0),
         src(CONST, 0),
+    ]);
+    // r1.xyz = pow(v0.xyz, 1/2.2), one component at a time (pow takes a replicated scalar)
+    for component in 0..3 {
+        t.extend([
+            op(0x20, 3),
+            dst(TEMP, 1, 1 << component),
+            src_c(INPUT, 0, component),
+            src_c(CONST, GAMMA_CONSTANT, 0),
+        ]);
+    }
+    t.extend([
         op(MUL, 3),
         dst(TEMP, 0, 7),
         src(TEMP, 0),
-        src(INPUT, 0),
+        src(TEMP, 1),
         op(MOV, 2),
         dst(PIXEL_OUT, 0, 0xF),
         src(TEMP, 0),
         0x0000_FFFF,
-    ]
+    ]);
+    t
 }
 
 /// `vs_2_0`: transforms position by `c4..c7` (`cModelViewProj`, set by the engine) and passes
