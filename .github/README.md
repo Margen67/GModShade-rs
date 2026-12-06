@@ -203,6 +203,13 @@ back buffer, so mid-tones come out too dark. The next build gamma-encodes the li
 in the pixel shader before it multiplies the texture. Not yet checked in game. The light-state
 getter reports one light in the scene; local lights (`c27..`) are still not evaluated.
 
+Result (build 5bcc794): with the gamma encode `test_lit` is brighter but still dimmer than
+`dev/graygrid` drawn unlit. That alone proves nothing: a lit prop should be darker than an unlit
+texture. Compare against the stock shader on the same prop in the same spot with
+`gmodshade/ref_stock_lit` (`VertexLitGeneric`, same texture), under the same light, and with the
+cube rotated; any remaining gap there is lighting we do not yet evaluate (local lights: the
+light-state getter reports 2 lights on some draws).
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
