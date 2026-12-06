@@ -226,7 +226,36 @@ extern "C" fn get_num_params(_: *const Shader) -> c_int {
     BASE_PARAMS.len() as c_int
 }
 
-extern "C" fn init_shader_params(_: *const Shader, _: Vars, _: *const c_char) {}
+/// Index of `$flags2` in the base parameters.
+const FLAGS2_PARAM: usize = 2;
+
+/// The bit of `$flags2` that makes the engine treat a material as vertex lit. The engine's own
+/// `IsVertexLit` is `(flags2 >> 1) & 1` on this variable, and its shader API only uploads the
+/// light constants (`c27` and up) for such materials, as read from the game's DLLs.
+const FLAGS2_VERTEX_LIT: c_int = 1 << 1;
+
+/// Marks a lit material as vertex lit, as the stock lit shaders do in their own
+/// `OnInitShaderParams`, so that the engine uploads the local lights for its draws. The debugging
+/// variable `GMODSHADE_SKIP_VERTEX_LIT` turns this off.
+extern "C" fn init_shader_params(_: *const Shader, params: Vars, _: *const c_char) {
+    if params.is_null() || std::env::var_os("GMODSHADE_SKIP_VERTEX_LIT").is_some() {
+        return;
+    }
+    // SAFETY: the engine passes the material's parameter array, which has `BASE_PARAMS.len()`
+    // elements, including `$flags2` and `$gmodshade_lit`.
+    unsafe {
+        if lit_level(params) == 0 {
+            return;
+        }
+        let flags2 = params.add(FLAGS2_PARAM).read().cast_mut();
+        // A non-null element points at a live `IMaterialVar`; its integer value is the field the
+        // engine reads for `IsVertexLit`.
+        if let Some(var) = flags2.as_mut() {
+            var.int_value |= FLAGS2_VERTEX_LIT;
+            crate::log::info("marked a lit material as vertex lit ($flags2 bit 1)");
+        }
+    }
+}
 
 /// Loads `$basetexture`, as the stock `g_premultiplied` does in its own `OnInitShaderInstance`.
 extern "C" fn init_shader_instance(

@@ -239,6 +239,20 @@ static analysis only; whether the engine fills `c27..c36` for our draws is unver
   everywhere means the engine is not filling the light constants for our draws.
 - `gmodshade/test_lit_show_c30` (level 21): `c30.xyz / 2` as the colour (grey is 1.0).
 
+Result (build 8786391): `test_lit_lights_only` and `test_lit_stock_scale` change whenever you look
+around, and `c30` shows as bright green, slightly blue, constantly. Reading the shader API: the
+function that uploads the light constants (`c27` and up, five registers a light) is only reached
+for a material whose `IsVertexLit()` is true, which the engine computes as bit 1 of `$flags2`. The
+stock lit shaders set that bit; ours never did, so our draws read whatever the last stock draw left
+in those registers, which changes with draw order (so with where you look). The next build sets
+the bit on lit materials (debugging variable `GMODSHADE_SKIP_VERTEX_LIT` turns it off). Re-test
+`test_lit_lights_only` (it should now depend on where the prop is, not on where you look, and
+brighten near lights), `test_lit_stock_scale` against `ref_stock_lit`, and `test_lit`.
+`c30` showed as bright green, slightly blue, and constant: that is a leftover value, not
+something the engine sets for our draws (the stock shaders set it themselves), so the pixel
+shader's `c30.x` scale cannot be trusted yet; where the stock shaders set it, and to what, is the
+next thing to find.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
