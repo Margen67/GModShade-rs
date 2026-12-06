@@ -472,6 +472,12 @@ extern "C" fn draw_elements(
             crate::api::apply_flag_state(shadow, flags);
             crate::api::apply_blend_state(shadow, flags);
             crate::api::enable_texture(shadow, 0, true);
+            if matches!(level, 20 | 22) && std::env::var_os("GMODSHADE_SKIP_SRGB").is_none() {
+                // The stock lit shaders have no gamma step: the texture is read as sRGB, the
+                // lighting is linear and the output is converted back. Levels 20 and 22 do the
+                // same, so their pixel shader is a plain product.
+                crate::api::enable_srgb(shadow, 0, true);
+            }
             crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
             // `GMODSHADE_LIT_VS_TEST` / `GMODSHADE_LIT_PS_TEST` swap that stage of a lit
             // material for the test shader, to find which stage the engine rejects.

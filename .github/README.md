@@ -264,6 +264,15 @@ stock shaders set it. To find the scale the stock shader effectively uses, put
 game, set `gmodshade/test_lit` and `gmodshade/ref_stock_lit` on the same prop in the same spot and
 compare; the console lists the variable at start-up.
 
+Result (build 3ea4fad): `test_lit` is close in brightness to `ref_stock_lit` but a slightly
+different colour (ours warmer, the stock one greyer). Cause (likely): the stock lit shaders turn on
+sRGB read for the texture and sRGB write for the output in the snapshot state, which is why their
+pixel shader has no gamma step; multiplying a gamma-space texture by linear light keeps more of the
+light's hue. The next build does the same for levels 1 (`test_lit`), 20 and 22 (slots 27 and 28 of
+`IShaderShadow`, read from `shaderapidx9.dll`; debugging variable `GMODSHADE_SKIP_SRGB` turns it off).
+The light scale (default 1.0, `GMODSHADE_LIGHT_SCALE`) may need to be re-checked after this, since
+the brightness changes too.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

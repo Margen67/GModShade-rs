@@ -22,6 +22,14 @@ const SHADOW_SET_PIXEL_SHADER: usize = 24;
 /// slot 31 with `(0, true)`, and in `CShaderShadowDX8` it sets bit 0 of the byte at
 /// `+0x518 + sampler` (name inferred from that).
 const SHADOW_ENABLE_TEXTURE: usize = 31;
+/// `IShaderShadow::EnableSRGBWrite(bool)`. Evidence: in `CShaderShadowDX8` slot 27 takes one bool,
+/// asks the hardware configuration (virtual call at `+0x170`) and sets bit 2 of the byte at
+/// `+0x269`; it sits between the two slots below in the order of the public interface (names
+/// inferred from that).
+const SHADOW_ENABLE_SRGB_WRITE: usize = 27;
+/// `IShaderShadow::EnableSRGBRead(sampler, bool)`. Evidence: slot 28 takes a sampler index and a
+/// bool, asks the same hardware query and edits a flag byte at `+0x250 + sampler`.
+const SHADOW_ENABLE_SRGB_READ: usize = 28;
 /// `IShaderShadow` reset-to-defaults (no arguments). Evidence: the game's base `DrawElements`
 /// reaches a routine (RVA 0x7670 in `game_shader_generic_garrysmod.dll`) that calls slot 0 before
 /// applying material-flag state, and in `CShaderShadowDX8` slot 0 sets every state to its default
@@ -142,6 +150,26 @@ pub(crate) unsafe fn enable_texture(shadow: *const c_void, sampler: c_int, enabl
     // SAFETY: forwarded contract.
     unsafe {
         function(shadow, sampler, enable);
+    }
+}
+
+/// Turns sRGB conversion of the colour output and of one sampler's reads on or off, as the stock
+/// lit shaders do (their pixel shaders have no gamma step of their own).
+///
+/// # Safety
+///
+/// `shadow` must be the engine's `IShaderShadow`, in the snapshot pass.
+pub(crate) unsafe fn enable_srgb(shadow: *const c_void, sampler: c_int, enable: bool) {
+    // SAFETY: the slots have these signatures (see the constants' evidence).
+    let write: unsafe extern "C" fn(*const c_void, bool) =
+        unsafe { method(shadow, SHADOW_ENABLE_SRGB_WRITE) };
+    // SAFETY: as above.
+    let read: unsafe extern "C" fn(*const c_void, c_int, bool) =
+        unsafe { method(shadow, SHADOW_ENABLE_SRGB_READ) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        read(shadow, sampler, enable);
+        write(shadow, enable);
     }
 }
 
