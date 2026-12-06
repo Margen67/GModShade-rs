@@ -191,6 +191,11 @@ has been showing (white or black, following the view angle). To find the instruc
 `gmodshade/test_lit_dp3_all` (all three `dp3`, no normalise). Report which print `Failed to
 create shader`.
 
+Result (build 7200ee3): `test_lit_dp3_x` and `test_lit_dp3_all` are accepted, so decode plus all
+three `dp3` rows is fine; `test_lit_s2` (which adds `nrm r0.xyz, r0`) is still rejected. The `nrm`
+reads and writes the same register, which Direct3D probably refuses; the next build normalises
+into a separate register. Re-test `test_lit_s2`, `test_lit_full_world` and `test_lit`.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

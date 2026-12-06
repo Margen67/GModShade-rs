@@ -339,7 +339,16 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     }
     // Complete r0 (w is unused) so that no instruction reads an unwritten component.
     t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
-    t.extend([op(asm::NRM, 2), dst(TEMP, 0, 7), src(TEMP, 0)]);
+    // `nrm` must not write the register it reads (the decode's `nrm` uses two registers and is
+    // accepted), so normalise into r7 and copy back.
+    t.extend([
+        op(asm::NRM, 2),
+        dst(TEMP, 7, 7),
+        src(TEMP, 0),
+        op(MOV, 2),
+        dst(TEMP, 0, 7),
+        src(TEMP, 7),
+    ]);
     if stage == 2 {
         // Ladder stage 2: the world normal to colour 0.
         return finish_with(t, src(TEMP, 0));
