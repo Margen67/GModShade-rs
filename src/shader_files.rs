@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 13] = [
+pub const LIT_VERTEX_STAGES: [&str; 14] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -32,6 +32,7 @@ pub const LIT_VERTEX_STAGES: [&str; 13] = [
     "gmodshade_lit11_vs20",
     "gmodshade_lit12_vs20",
     "gmodshade_lit13_vs20",
+    "gmodshade_lit14_vs20",
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -70,6 +71,9 @@ mod asm {
     pub(super) const MUL: u32 = 5;
     pub(super) const DP3: u32 = 8;
     pub(super) const SLT: u32 = 0x0C;
+    pub(super) const ABS: u32 = 0x23;
+    pub(super) const NRM: u32 = 0x24;
+    pub(super) const DEF: u32 = 0x51;
     pub(super) const TEMP: u32 = 0;
     pub(super) const INPUT: u32 = 1;
     pub(super) const CONST: u32 = 2;
@@ -87,62 +91,10 @@ const MODEL_MATRIX: u32 = 58;
 /// tables).
 const AMBIENT_CUBE: u32 = 21;
 
-/// `vs_2_0`: position as in the test shader, texcoord 0 passed through, and the engine's
-/// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
-///
-/// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
-/// face (+ or -) the normal points to on each axis. `stage` 1 to 8 return truncated debugging
-/// variants (see [`LIT_VERTEX_STAGES`]); 9 is the full shader, 10 the full shader with the matrix transposed (diagnostic).
-/// Appends the instructions that rotate the vertex normal (`v1`) by the model matrix into `r0`.
-///
-/// Normally each row of the matrix is dotted with the normal; with `transposed` the registers
-/// are treated as columns instead (`n.x * c58 + n.y * c59 + n.z * c60`), a diagnostic variant.
-fn push_world_normal(t: &mut Vec<u32>, transposed: bool) {
-    use asm::{CONST, DP3, INPUT, MAD, MUL, TEMP, dst, op, src, src_c};
-    if transposed {
-        t.extend([
-            op(MUL, 3),
-            dst(TEMP, 0, 0xF),
-            src(CONST, MODEL_MATRIX),
-            src_c(INPUT, 1, 0),
-        ]);
-        for row in 1..3 {
-            t.extend([
-                op(MAD, 4),
-                dst(TEMP, 0, 0xF),
-                src(CONST, MODEL_MATRIX + row),
-                src_c(INPUT, 1, row),
-                src(TEMP, 0),
-            ]);
-        }
-    } else {
-        for row in 0..3 {
-            t.extend([
-                op(DP3, 3),
-                dst(TEMP, 0, 1 << row),
-                src(INPUT, 1),
-                src(CONST, MODEL_MATRIX + row),
-            ]);
-        }
-    }
-}
-
-/// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
-fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
-    tokens.extend([
-        asm::op(asm::MOV, 2),
-        asm::dst(asm::COLOR_OUT, 0, 0xF),
-        source,
-        0x0000_FFFF,
-    ]);
-    tokens
-}
-
-fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
-    use asm::{
-        ADD, COLOR_OUT, CONST, INPUT, MAD, MOV, MUL, POSITION_OUT, SLT, TEMP, TEXCOORD_OUT, dst,
-        neg, op, src, src_c,
-    };
+/// The version token, the input declarations (position v0, normal v1, texcoord 0 v2) and the
+/// position and texcoord outputs shared by every lit vertex shader.
+fn vertex_prologue() -> Vec<u32> {
+    use asm::{CONST, INPUT, MOV, POSITION_OUT, TEXCOORD_OUT, dst, op, src};
     // The register token of a `dcl` carries the write mask in the swizzle field.
     let mut t = vec![
         0xFFFE_0200,
@@ -168,6 +120,165 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
     }
     // oT0.xy = v2
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
+    t
+}
+
+/// `vs_2_0`: position as in the test shader, texcoord 0 passed through, and the engine's
+/// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
+///
+/// The cube is evaluated as the weights `n.x^2, n.y^2, n.z^2` times the colour of whichever
+/// face (+ or -) the normal points to on each axis. `stage` 1 to 8 return truncated debugging
+/// variants (see [`LIT_VERTEX_STAGES`]); 9 is the full shader, 10 the full shader with the matrix transposed (diagnostic).
+/// Appends the instructions that rotate the vertex normal (`v1`) by the model matrix into `r0`.
+///
+/// Normally each row of the matrix is dotted with the normal; with `transposed` the registers
+/// are treated as columns instead (`n.x * c58 + n.y * c59 + n.z * c60`), a diagnostic variant.
+fn push_world_normal(t: &mut Vec<u32>, transposed: bool) {
+    use asm::{CONST, DP3, MAD, MUL, TEMP, dst, op, src, src_c};
+    if transposed {
+        t.extend([
+            op(MUL, 3),
+            dst(TEMP, 0, 0xF),
+            src(CONST, MODEL_MATRIX),
+            src_c(TEMP, DECODED_NORMAL, 0),
+        ]);
+        for row in 1..3 {
+            t.extend([
+                op(MAD, 4),
+                dst(TEMP, 0, 0xF),
+                src(CONST, MODEL_MATRIX + row),
+                src_c(TEMP, DECODED_NORMAL, row),
+                src(TEMP, 0),
+            ]);
+        }
+    } else {
+        for row in 0..3 {
+            t.extend([
+                op(DP3, 3),
+                dst(TEMP, 0, 1 << row),
+                src(TEMP, DECODED_NORMAL),
+                src(CONST, MODEL_MATRIX + row),
+            ]);
+        }
+    }
+}
+
+/// Temporary that receives the decoded vertex normal.
+const DECODED_NORMAL: u32 = 5;
+
+/// Appends `def` instructions and the decode of the engine's compressed vertex normal into
+/// `r5` (model space, unit length).
+///
+/// With the compression flag (`0x400`) in the vertex format the engine declares the normal as
+/// four unsigned bytes (`UBYTE4`, delivered as 0 to 255 floats). Byte x and byte y each hold a
+/// sign bit (bit 7), a second sign bit (bit 6) and a 6-bit magnitude; with `|x|` and `|y|` as
+/// magnitudes over 63, `z = 1 - |x| - |y|`, the vector is normalised and the signs applied
+/// (z takes the first sign bit of byte x). The arithmetic was read off the stock lit vertex
+/// shaders' compressed combos; the constants are ours, defined in the shader.
+fn push_decode_normal(t: &mut Vec<u32>) {
+    use asm::{ABS, ADD, CONST, DEF, INPUT, MAD, MUL, NRM, SLT, TEMP, dst, neg, op, src, src_c};
+    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0)
+    for (register, values) in [
+        (0, [0.0_f32, 1.0, 0.0, 0.0]),
+        (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
+        (2, [-2.0, 1.0, 0.0, 0.0]),
+    ] {
+        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
+        t.extend(values.map(f32::to_bits));
+    }
+    let zero = src_c(CONST, 0, 0);
+    t.extend([
+        // r1.xy = byte - 128; r3.xy = 1 where that is negative (first sign flags)
+        op(ADD, 3),
+        dst(TEMP, 1, 3),
+        src(INPUT, 1),
+        src_c(CONST, 1, 0),
+        op(ABS, 2),
+        dst(TEMP, 2, 3),
+        src(TEMP, 1),
+        op(SLT, 3),
+        dst(TEMP, 3, 3),
+        src(TEMP, 1),
+        zero,
+        // r2.xy = |r1| - flag - 64, folded again: r4.xy = magnitude, r2.xy = second flags
+        op(ADD, 3),
+        dst(TEMP, 2, 3),
+        src(TEMP, 2),
+        neg(src(TEMP, 3)),
+        op(ADD, 3),
+        dst(TEMP, 2, 3),
+        src(TEMP, 2),
+        src_c(CONST, 1, 1),
+        op(ABS, 2),
+        dst(TEMP, 4, 3),
+        src(TEMP, 2),
+        op(SLT, 3),
+        dst(TEMP, 2, 3),
+        src(TEMP, 2),
+        zero,
+        op(ADD, 3),
+        dst(TEMP, 4, 3),
+        src(TEMP, 4),
+        neg(src(TEMP, 2)),
+        // r6.w = z sign from the first flag of byte x: 1 - 2 * flag
+        op(MAD, 4),
+        dst(TEMP, 6, 8),
+        src_c(TEMP, 3, 0),
+        src_c(CONST, 2, 0),
+        src_c(CONST, 2, 1),
+        // r4.w = 1 - mx/63; r4.z = r4.w - my/63; r4.xy = m/63
+        op(MAD, 4),
+        dst(TEMP, 4, 8),
+        src_c(TEMP, 4, 0),
+        neg(src_c(CONST, 1, 2)),
+        src_c(CONST, 1, 3),
+        op(MAD, 4),
+        dst(TEMP, 4, 4),
+        src_c(TEMP, 4, 1),
+        neg(src_c(CONST, 1, 2)),
+        src_c(TEMP, 4, 3),
+        op(MUL, 3),
+        dst(TEMP, 4, 3),
+        src(TEMP, 4),
+        src_c(CONST, 1, 2),
+        // r6.xy = x/y signs from the second flags: 1 - 2 * flag
+        op(MAD, 4),
+        dst(TEMP, 6, 3),
+        src(TEMP, 2),
+        src_c(CONST, 2, 0),
+        src_c(CONST, 2, 1),
+        // r5 = normalize(r4) with the signs applied
+        op(NRM, 2),
+        dst(TEMP, DECODED_NORMAL, 7),
+        src(TEMP, 4),
+        op(MUL, 3),
+        dst(TEMP, DECODED_NORMAL, 3),
+        src(TEMP, 6),
+        src(TEMP, DECODED_NORMAL),
+        op(MUL, 3),
+        dst(TEMP, DECODED_NORMAL, 4),
+        src_c(TEMP, 6, 3),
+        src_c(TEMP, DECODED_NORMAL, 2),
+        op(asm::MOV, 2),
+        dst(TEMP, DECODED_NORMAL, 8),
+        src_c(CONST, 0, 0),
+    ]);
+}
+
+/// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
+fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
+    tokens.extend([
+        asm::op(asm::MOV, 2),
+        asm::dst(asm::COLOR_OUT, 0, 0xF),
+        source,
+        0x0000_FFFF,
+    ]);
+    tokens
+}
+
+fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
+    use asm::{ADD, COLOR_OUT, CONST, INPUT, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
+    let mut t = vertex_prologue();
     // Ladder stages 7 and 8 show a register directly: c27 (the first light register) and c22
     // (the ambient cube's -X face).
     if stage == 7 {
@@ -187,9 +298,15 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
         // Ladder stage 1: only the ambient cube's first register, to colour 0.
         return finish_with(t, src(CONST, AMBIENT_CUBE));
     }
+    push_decode_normal(&mut t);
+    if stage == 15 {
+        // Diagnostic stage 15: the decoded model-space normal to colour 0.
+        return finish_with(t, src(TEMP, DECODED_NORMAL));
+    }
     push_world_normal(&mut t, stage == 10);
     // Complete r0 (w is unused) so that no instruction reads an unwritten component.
     t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
+    t.extend([op(asm::NRM, 2), dst(TEMP, 0, 7), src(TEMP, 0)]);
     if stage == 2 {
         // Ladder stage 2: the world normal to colour 0.
         return finish_with(t, src(TEMP, 0));
@@ -395,8 +512,11 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ];
     // Stages 1 to 8 are the ladder; the rest are diagnostics (10 transposed matrix, 11 raw normal,
-    // 12 to 14 the raw matrix registers).
-    for (stage, name) in (1..=8).chain([10, 11, 12, 13, 14]).zip(LIT_VERTEX_STAGES) {
+    // 12 to 14 the raw matrix registers, 15 the decoded normal).
+    for (stage, name) in (1..=8)
+        .chain([10, 11, 12, 13, 14, 15])
+        .zip(LIT_VERTEX_STAGES)
+    {
         let file = single(to_bytes(&lit_vertex_tokens(stage)));
         files.push((format!("{name}.vcs"), file.to_bytes()?));
     }

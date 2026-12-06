@@ -165,6 +165,14 @@ colour (faces should be coloured by direction: +X red, +Y green, +Z blue, others
 `gmodshade/test_lit_c58`, `_c59`, `_c60` show each model-matrix register as a colour. Please apply
 all four to the cube (unrotated first, then rotated with `Angle(0,90,0)`) and describe each.
 
+Cause found for the constant normal (user-confirmed: `test_lit_raw_normal` was white): with the
+compression flag (`0x400`) in the vertex format the engine declares the normal as four unsigned
+bytes, not three floats, so the shader read raw byte values. The lit shaders now decode the packed
+normal first. Please apply `gmodshade/test_lit_decoded_normal` to the cube: each face should show
+its model-space direction (+X red, +Y green, +Z blue, others black) and, unlike `test_lit_s2`,
+this one must not change when you rotate the cube. Then `gmodshade/test_lit_s2` (world normal,
+should now move with rotation) and `gmodshade/test_lit` in bright and dark places.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
