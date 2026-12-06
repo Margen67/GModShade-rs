@@ -182,6 +182,15 @@ when the cube is rotated). Also, `test_lit` was reported to change brightness wi
 *view angle*, which would mean `c58..c60` hold a view-space matrix: stand still, apply
 `gmodshade/test_lit_c58` and turn only the camera, and say whether its colour changes.
 
+Result (build 1e1b5e1): **the normal decode works in game** (`test_lit_decoded_normal`: front green,
+top blue, left red, the other faces black). Shaders that go on to rotate the normal by `c58..c60`
+(`test_lit_s2`, `_full_decoded`, `_full_world`, and the full `test_lit`) are rejected by Direct3D;
+a rejected shader leaves the draw on the fixed-function pipeline, which is probably what `test_lit`
+has been showing (white or black, following the view angle). To find the instruction:
+`gmodshade/test_lit_dp3_x` (decode, then only the first `dp3` with `c58`) and
+`gmodshade/test_lit_dp3_all` (all three `dp3`, no normalise). Report which print `Failed to
+create shader`.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

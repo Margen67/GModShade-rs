@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 16] = [
+pub const LIT_VERTEX_STAGES: [&str; 18] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -35,14 +35,17 @@ pub const LIT_VERTEX_STAGES: [&str; 16] = [
     "gmodshade_lit14_vs20",
     "gmodshade_lit15_vs20",
     "gmodshade_lit16_vs20",
+    "gmodshade_lit17_vs20",
+    "gmodshade_lit18_vs20",
 ];
 /// The stage number of each entry of [`LIT_VERTEX_STAGES`].
 ///
 /// This is the argument of `lit_vertex_tokens`. The `$gmodshade_lit` value that selects entry `i`
 /// is `i + 2` (so 1 is the full shader, 2 to 9 the ladder stages 1 to 8, and 10 to 17 the
-/// diagnostics 10 to 17). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
-pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] =
-    [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
+/// diagnostics 10 to 19). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
+pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
 
@@ -288,34 +291,52 @@ fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
     tokens
 }
 
+/// Stages that show one input or constant register unmodified: 1 (c21, the ambient cube's first
+/// register), 7 (c27, the first light register), 8 (c22), 11 (the raw vertex normal v1) and 12 to
+/// 14 (c58..c60, the model matrix rows).
+fn raw_register_stage(stage: u32) -> Option<u32> {
+    use asm::{CONST, INPUT, src};
+    match stage {
+        1 => Some(src(CONST, AMBIENT_CUBE)),
+        7 => Some(src(CONST, 27)),
+        8 => Some(src(CONST, AMBIENT_CUBE + 1)),
+        11 => Some(src(INPUT, 1)),
+        12..=14 => Some(src(CONST, MODEL_MATRIX + stage - 12)),
+        _ => None,
+    }
+}
+
 fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
-    use asm::{ADD, COLOR_OUT, CONST, INPUT, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
+    use asm::{ADD, COLOR_OUT, CONST, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
     let mut t = vertex_prologue();
-    // Ladder stages 7 and 8 show a register directly: c27 (the first light register) and c22
-    // (the ambient cube's -X face).
-    if stage == 7 {
-        return finish_with(t, src(CONST, 27));
-    }
-    if stage == 8 {
-        return finish_with(t, src(CONST, AMBIENT_CUBE + 1));
-    }
-    // Diagnostic stages 11 to 14 show an input raw: the vertex normal (v1), then c58, c59, c60.
-    if stage == 11 {
-        return finish_with(t, src(INPUT, 1));
-    }
-    if (12..=14).contains(&stage) {
-        return finish_with(t, src(CONST, MODEL_MATRIX + stage - 12));
-    }
-    if stage == 1 {
-        // Ladder stage 1: only the ambient cube's first register, to colour 0.
-        return finish_with(t, src(CONST, AMBIENT_CUBE));
+    if let Some(source) = raw_register_stage(stage) {
+        return finish_with(t, source);
     }
     push_decode_normal(&mut t);
     if stage == 15 {
         // Diagnostic stage 15: the decoded model-space normal to colour 0.
         return finish_with(t, src(TEMP, DECODED_NORMAL));
     }
+    if stage == 18 {
+        // Diagnostic stage 18: only the first world-normal row (`dp3` of the decoded normal with
+        // c58), the other components zero.
+        t.extend([
+            op(asm::DP3, 3),
+            dst(TEMP, 0, 1),
+            src(TEMP, DECODED_NORMAL),
+            src(CONST, MODEL_MATRIX),
+            op(MOV, 2),
+            dst(TEMP, 0, 0xE),
+            src_c(CONST, 0, 0),
+        ]);
+        return finish_with(t, src(TEMP, 0));
+    }
     push_world_normal(&mut t, stage == 10);
+    if stage == 19 {
+        // Diagnostic stage 19: all three rows, no normalisation.
+        t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
+        return finish_with(t, src(TEMP, 0));
+    }
     // Complete r0 (w is unused) so that no instruction reads an unwritten component.
     t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
     t.extend([op(asm::NRM, 2), dst(TEMP, 0, 7), src(TEMP, 0)]);
