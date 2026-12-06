@@ -279,7 +279,7 @@ unsafe fn lit_level(params: Vars) -> c_int {
 }
 
 /// Vertex shader names for the debugging ladder, indexed by stage minus one.
-const LIT_STAGE_SHADERS: [&CStr; 18] = [
+const LIT_STAGE_SHADERS: [&CStr; 20] = [
     c"gmodshade_lit1_vs20",
     c"gmodshade_lit2_vs20",
     c"gmodshade_lit3_vs20",
@@ -298,6 +298,8 @@ const LIT_STAGE_SHADERS: [&CStr; 18] = [
     c"gmodshade_lit16_vs20",
     c"gmodshade_lit17_vs20",
     c"gmodshade_lit18_vs20",
+    c"gmodshade_lit19_vs20",
+    c"gmodshade_lit20_vs20",
 ];
 
 /// Index of `$color` in the base parameters.
@@ -445,7 +447,13 @@ extern "C" fn draw_elements(
                 c"gmodshade_lit_vs20"
             };
             let pixel = if lit && std::env::var_os("GMODSHADE_LIT_PS_TEST").is_none() {
-                c"gmodshade_lit_ps20"
+                // Levels 20 and 21 write the lighting to texture coordinate 1, which only
+                // their own pixel shaders read.
+                match level {
+                    20 => c"gmodshade_lit_scaled_ps20",
+                    21 => c"gmodshade_lit_scaleshow_ps20",
+                    _ => c"gmodshade_lit_ps20",
+                }
             } else {
                 c"gmodshade_test_ps20"
             };

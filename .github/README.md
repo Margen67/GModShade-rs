@@ -210,6 +210,21 @@ texture. Compare against the stock shader on the same prop in the same spot with
 cube rotated; any remaining gap there is lighting we do not yet evaluate (local lights: the
 light-state getter reports 2 lights on some draws).
 
+Result (build df760bb): `test_lit` is still dimmer than `gmodshade/ref_stock_lit`. Reading the stock
+`vertexlit_and_unlit_generic` shaders (static, from the shipped `.vcs` files) shows two things our
+lit shader does differently: the stock vertex shader writes the lighting to **texture coordinate**
+`oT2` (not clamped to 0..1) while ours writes colour `oD0` (clamped), and the stock pixel shader
+ends with `result.rgb *= c30.x`, which the CTAB names `cLightScale`; it has no gamma step at all.
+Two new materials test this (not yet run in game):
+
+- `gmodshade/test_lit_show_c30` (level 21): shows `c30.xyz / 2` as the colour, to see whether the
+  engine fills c30 for our draws and with what (grey 50% means 1.0, white means 2.0 or more,
+  black means nothing was put there).
+- `gmodshade/test_lit_stock_scale` (level 20): the stock structure: lighting through `oT1`,
+  texture * tint * lighting * `c30.x`, no gamma. Compare with `gmodshade/ref_stock_lit`.
+
+The shipped shader set also includes `vs30`/`ps30` files (see `docs/STATUS.md`, item 4).
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

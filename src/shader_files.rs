@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 18] = [
+pub const LIT_VERTEX_STAGES: [&str; 20] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -37,6 +37,8 @@ pub const LIT_VERTEX_STAGES: [&str; 18] = [
     "gmodshade_lit16_vs20",
     "gmodshade_lit17_vs20",
     "gmodshade_lit18_vs20",
+    "gmodshade_lit19_vs20",
+    "gmodshade_lit20_vs20",
 ];
 /// The stage number of each entry of [`LIT_VERTEX_STAGES`].
 ///
@@ -44,10 +46,15 @@ pub const LIT_VERTEX_STAGES: [&str; 18] = [
 /// is `i + 2` (so 1 is the full shader, 2 to 9 the ladder stages 1 to 8, and 10 to 17 the
 /// diagnostics 10 to 19). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
 pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] = [
-    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
+/// Name of the pixel shader that follows the stock structure: lighting from texture coordinate 1
+/// (not clamped like a colour), multiplied by the engine's `cLightScale` (`c30.x`), no gamma step.
+pub const LIT_SCALED_PIXEL_SHADER: &str = "gmodshade_lit_scaled_ps20";
+/// Name of the diagnostic pixel shader that shows `c30.xyz / 2` as the colour.
+pub const LIT_SCALE_SHOW_PIXEL_SHADER: &str = "gmodshade_lit_scaleshow_ps20";
 
 /// Small encoder for the public D3D9 shader-token format, so the lit shaders read as assembly.
 mod asm {
@@ -307,7 +314,7 @@ fn raw_register_stage(stage: u32) -> Option<u32> {
 }
 
 fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
-    use asm::{ADD, COLOR_OUT, CONST, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
+    use asm::{ADD, CONST, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
     let mut t = vertex_prologue();
     if let Some(source) = raw_register_stage(stage) {
         return finish_with(t, source);
@@ -410,6 +417,13 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
             ]);
         }
     }
+    finish_lit(t, stage)
+}
+
+/// The end of the full shader: the lighting sum in r4 goes to the output (colour 0, or texture
+/// coordinate 1 for stages 20 and 21, as in the stock shader where it is not limited to 0..1).
+fn finish_lit(mut t: Vec<u32>, stage: u32) -> Vec<u32> {
+    use asm::{COLOR_OUT, MOV, TEMP, dst, op, src};
     // oD0 = r4 (every component of every temporary has been written). Diagnostic stages 16
     // and 17 run everything above but show the decoded model-space normal (r5) or the world
     // normal (r0) instead, to tell an early exit apart from the decode itself.
@@ -418,13 +432,21 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
         17 => 0,
         _ => 4,
     };
-    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, shown)]);
+    // Stages 20 and 21 write the lighting to texture coordinate 1, as the stock shader does
+    // (its lighting is not limited to 0..1 like a colour output).
+    let output = if stage >= 20 {
+        dst(asm::TEXCOORD_OUT, 1, 0xF)
+    } else {
+        dst(COLOR_OUT, 0, 0xF)
+    };
+    t.extend([op(MOV, 2), output, src(TEMP, shown)]);
     t.push(0x0000_FFFF);
     t
 }
 
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
-/// The constant register holding 1/2.2 in the lit pixel shader (defined in the shader itself).
+/// Register 30: `cLightScale` for the engine's shaders (the scaled shader reads what the engine
+/// puts there); the gamma shader defines it itself as 1/2.2.
 const GAMMA_CONSTANT: u32 = 30;
 
 fn lit_pixel_tokens() -> Vec<u32> {
@@ -470,6 +492,64 @@ fn lit_pixel_tokens() -> Vec<u32> {
         dst(TEMP, 0, 7),
         src(TEMP, 0),
         src(TEMP, 1),
+        op(MOV, 2),
+        dst(PIXEL_OUT, 0, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]);
+    t
+}
+
+/// The pixel shader of the stock structure: `texture * tint * lighting(t1) * c30.x`.
+fn lit_scaled_pixel_tokens() -> Vec<u32> {
+    use asm::{CONST, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src, src_c};
+    vec![
+        0xFFFF_0200,
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 0, 3),
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 1, 7),
+        op(0x1F, 2),
+        0x9000_0000,
+        0xA00F_0800,
+        op(0x42, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEXTURE, 0),
+        0xA0E4_0800,
+        op(MUL, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEMP, 0),
+        src(CONST, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src(TEXTURE, 1),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src_c(CONST, GAMMA_CONSTANT, 0),
+        op(MOV, 2),
+        dst(PIXEL_OUT, 0, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]
+}
+
+/// Diagnostic pixel shader: the engine's `c30` (`cLightScale`) halved, as the colour.
+fn lit_scale_show_pixel_tokens() -> Vec<u32> {
+    use asm::{CONST, DEF, MOV, MUL, PIXEL_OUT, TEMP, dst, op, src};
+    let mut t = vec![0xFFFF_0200, op(DEF, 5), dst(CONST, 31, 0xF)];
+    t.extend([0.5_f32, 0.5, 0.5, 1.0].map(f32::to_bits));
+    t.extend([
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(CONST, GAMMA_CONSTANT),
+        src(CONST, 31),
+        op(MOV, 2),
+        dst(TEMP, 0, 8),
+        asm::src_c(CONST, 31, 3),
         op(MOV, 2),
         dst(PIXEL_OUT, 0, 0xF),
         src(TEMP, 0),
@@ -581,6 +661,14 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{TEST_PIXEL_SHADER}.vcs"), pixel.to_bytes()?),
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
+        (
+            format!("{LIT_SCALED_PIXEL_SHADER}.vcs"),
+            single(to_bytes(&lit_scaled_pixel_tokens())).to_bytes()?,
+        ),
+        (
+            format!("{LIT_SCALE_SHOW_PIXEL_SHADER}.vcs"),
+            single(to_bytes(&lit_scale_show_pixel_tokens())).to_bytes()?,
+        ),
     ];
     for (stage, name) in LIT_STAGE_NUMBERS.into_iter().zip(LIT_VERTEX_STAGES) {
         let file = single(to_bytes(&lit_vertex_tokens(stage)));
@@ -649,6 +737,8 @@ mod tests {
             (TEST_PIXEL_SHADER, 0xFFFF_0200),
             (LIT_VERTEX_SHADER, 0xFFFE_0200),
             (LIT_PIXEL_SHADER, 0xFFFF_0200),
+            (LIT_SCALED_PIXEL_SHADER, 0xFFFF_0200),
+            (LIT_SCALE_SHOW_PIXEL_SHADER, 0xFFFF_0200),
         ] {
             let bytes = &files.iter().find(|(n, _)| n.starts_with(name)).unwrap().1;
             let parsed = ShaderFile::from_bytes(bytes).unwrap();
