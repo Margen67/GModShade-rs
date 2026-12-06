@@ -279,7 +279,7 @@ unsafe fn lit_level(params: Vars) -> c_int {
 }
 
 /// Vertex shader names for the debugging ladder, indexed by stage minus one.
-const LIT_STAGE_SHADERS: [&CStr; 20] = [
+const LIT_STAGE_SHADERS: [&CStr; 21] = [
     c"gmodshade_lit1_vs20",
     c"gmodshade_lit2_vs20",
     c"gmodshade_lit3_vs20",
@@ -300,6 +300,7 @@ const LIT_STAGE_SHADERS: [&CStr; 20] = [
     c"gmodshade_lit18_vs20",
     c"gmodshade_lit19_vs20",
     c"gmodshade_lit20_vs20",
+    c"gmodshade_lit21_vs20",
 ];
 
 /// Index of `$color` in the base parameters.
@@ -447,10 +448,10 @@ extern "C" fn draw_elements(
                 c"gmodshade_lit_vs20"
             };
             let pixel = if lit && std::env::var_os("GMODSHADE_LIT_PS_TEST").is_none() {
-                // Levels 20 and 21 write the lighting to texture coordinate 1, which only
+                // Levels 20 to 22 write the lighting to texture coordinate 1, which only
                 // their own pixel shaders read.
                 match level {
-                    20 => c"gmodshade_lit_scaled_ps20",
+                    20 | 22 => c"gmodshade_lit_scaled_ps20",
                     21 => c"gmodshade_lit_scaleshow_ps20",
                     _ => c"gmodshade_lit_ps20",
                 }
@@ -480,7 +481,13 @@ extern "C" fn draw_elements(
             if lit && std::env::var_os("GMODSHADE_SKIP_AMBIENT_CUBE").is_none() {
                 crate::api::commit_ambient_cube(api);
             }
-            crate::api::set_vertex_shader_index(api, 0);
+            // Levels 20 and 22 carry one vertex shader per light count; the others have one.
+            let index = if lit && matches!(level, 20 | 22) {
+                crate::api::light_count(api).min(crate::shader_files::MAX_LIGHTS)
+            } else {
+                0
+            };
+            crate::api::set_vertex_shader_index(api, c_int::try_from(index).unwrap_or(0));
             crate::api::draw_snapshot();
         }
     }

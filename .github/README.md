@@ -225,6 +225,20 @@ Two new materials test this (not yet run in game):
 
 The shipped shader set also includes `vs30`/`ps30` files (see `docs/STATUS.md`, item 4).
 
+Result (build db5b425): `test_lit_show_c30` printed `Failed to create shader` (its pixel shader read
+two constant registers in one instruction; fixed, so the white was meaningless). `test_lit_stock_scale`
+was too dark, but not black, so `c30.x` is not zero. The stock vertex shader for a draw with one
+light also evaluates that light (point, spot or directional, one formula selected by flags in
+`c27..c31`, ten registers for two lights), and the light count the engine reports for our draws is 1,
+so the next build evaluates up to two local lights the same way (read from the shipped `.vcs`,
+static analysis only; whether the engine fills `c27..c36` for our draws is unverified):
+
+- `gmodshade/test_lit_stock_scale` (level 20): ambient cube plus local lights, stock structure,
+  one vertex shader per light count chosen at draw time. Compare with `gmodshade/ref_stock_lit`.
+- `gmodshade/test_lit_lights_only` (level 22): the local lights only, no ambient cube. Black
+  everywhere means the engine is not filling the light constants for our draws.
+- `gmodshade/test_lit_show_c30` (level 21): `c30.xyz / 2` as the colour (grey is 1.0).
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

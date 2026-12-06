@@ -463,3 +463,13 @@ pub(crate) unsafe fn load_texture(
         load(shader_init, var, texture_group, flags);
     }
 }
+
+/// How many lights the engine says affect the current draw (the first dword of the light state).
+///
+/// # Safety
+/// `api` must be the engine's `IShaderDynamicAPI`, during a dynamic pass.
+pub(crate) unsafe fn light_count(api: *const c_void) -> u32 {
+    // SAFETY: forwarded to the caller.
+    let (state, _) = unsafe { probe_light_state(api) };
+    u32::from_le_bytes([state[0], state[1], state[2], state[3]])
+}

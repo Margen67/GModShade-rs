@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 20] = [
+pub const LIT_VERTEX_STAGES: [&str; 21] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -39,6 +39,7 @@ pub const LIT_VERTEX_STAGES: [&str; 20] = [
     "gmodshade_lit18_vs20",
     "gmodshade_lit19_vs20",
     "gmodshade_lit20_vs20",
+    "gmodshade_lit21_vs20",
 ];
 /// The stage number of each entry of [`LIT_VERTEX_STAGES`].
 ///
@@ -46,7 +47,7 @@ pub const LIT_VERTEX_STAGES: [&str; 20] = [
 /// is `i + 2` (so 1 is the full shader, 2 to 9 the ladder stages 1 to 8, and 10 to 17 the
 /// diagnostics 10 to 19). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
 pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] = [
-    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -131,11 +132,12 @@ fn vertex_prologue() -> Vec<u32> {
     ];
     // `def` instructions come straight after the declarations, before any real instruction, as
     // the shader compiler orders them.
-    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0)
+    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0), c20 = (0.0001, ...)
     for (register, values) in [
         (0, [0.0_f32, 1.0, 0.0, 0.0]),
         (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
         (2, [-2.0, 1.0, 0.0, 0.0]),
+        (TINY, [0.0001, 0.0, 0.0, 0.0]),
     ] {
         t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
         t.extend(values.map(f32::to_bits));
@@ -313,8 +315,8 @@ fn raw_register_stage(stage: u32) -> Option<u32> {
     }
 }
 
-fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
-    use asm::{ADD, CONST, MAD, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
+fn lit_vertex_tokens(stage: u32, lights: u32) -> Vec<u32> {
+    use asm::{ADD, CONST, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
     let mut t = vertex_prologue();
     if let Some(source) = raw_register_stage(stage) {
         return finish_with(t, source);
@@ -382,8 +384,20 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
         // Ladder stage 5: the "is negative" mask to colour 0.
         return finish_with(t, src(TEMP, 2));
     }
-    let axes = if stage == 6 { 1 } else { 3 };
-    // r4 = sum over axes of n_axis^2 * lerp(positive face, negative face, r2.axis)
+    if stage == 22 {
+        // Diagnostic stage 22: the local lights only (no ambient cube).
+        t.extend([op(MOV, 2), dst(TEMP, 4, 0xF), src_c(CONST, 0, 0)]);
+    } else {
+        push_ambient_cube(&mut t, if stage == 6 { 1 } else { 3 });
+    }
+    push_lights(&mut t, lights);
+    finish_lit(t, stage)
+}
+
+/// r4 = sum over `axes` of `n_axis^2 * lerp(positive face, negative face, r2.axis)`: the ambient
+/// cube lighting, from r0 (world normal), r1 (n * n) and r2 (the "is negative" mask).
+fn push_ambient_cube(t: &mut Vec<u32>, axes: u32) {
+    use asm::{ADD, CONST, MAD, MOV, MUL, TEMP, dst, neg, op, src, src_c};
     for axis in 0..axes {
         let positive = AMBIENT_CUBE + axis * 2;
         t.extend([op(MOV, 2), dst(TEMP, 3, 0xF), src(CONST, positive + 1)]);
@@ -417,7 +431,188 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
             ]);
         }
     }
-    finish_lit(t, stage)
+}
+
+/// The first register of the engine's light constants (`cLightInfo`), five registers a light.
+const LIGHT_INFO: u32 = 27;
+/// Registers per light: colour and directional flag, direction and spot flag, position, spot
+/// parameters, attenuation.
+const LIGHT_STRIDE: u32 = 5;
+/// The most lights the lit shader evaluates (the stock `vs_2_0` variants stop at two).
+pub const MAX_LIGHTS: u32 = 2;
+/// The constant holding a tiny positive number, defined by the shader (for the spot `pow`).
+const TINY: u32 = 20;
+
+/// Adds `lights` local lights to r4, from the engine's light constants, using the same formula as
+/// the stock one-light variant (read from the shipped `.vcs`): point, spot and directional lights
+/// share it, selected by flags in the constants. Reads r0 (world normal) and writes r1 to r3 and
+/// r8 to r11. A vertex shader instruction may read only one constant register, so every step
+/// has at most one.
+fn push_lights(t: &mut Vec<u32>, lights: u32) {
+    use asm::{ADD, CONST, INPUT, MOV, MUL, TEMP, dst, neg, op, src, src_c};
+    const DP4: u32 = 9;
+    const RSQ: u32 = 7;
+    if lights == 0 {
+        return;
+    }
+    // r8 = world position of the vertex (w = 1)
+    for row in 0..3 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEMP, 8, 1 << row),
+            src(INPUT, 0),
+            src(CONST, MODEL_MATRIX + row),
+        ]);
+    }
+    t.extend([op(MOV, 2), dst(TEMP, 8, 8), src_c(CONST, 0, 1)]);
+    for light in 0..lights.min(MAX_LIGHTS) {
+        let b = LIGHT_INFO + light * LIGHT_STRIDE;
+        t.extend([
+            // r9 = light position - vertex; r10.x = distance squared, r10.y = 1 / distance
+            op(ADD, 3),
+            dst(TEMP, 9, 0xF),
+            src(CONST, b + 2),
+            neg(src(TEMP, 8)),
+            op(asm::DP3, 3),
+            dst(TEMP, 10, 1),
+            src(TEMP, 9),
+            src(TEMP, 9),
+            op(RSQ, 2),
+            dst(TEMP, 10, 2),
+            src_c(TEMP, 10, 0),
+            // r11 = unit vector to the light
+            op(MUL, 3),
+            dst(TEMP, 11, 0xF),
+            src(TEMP, 9),
+            src_c(TEMP, 10, 1),
+        ]);
+        push_spot(t, b);
+        push_attenuation(t, b);
+        push_light_sum(t, b);
+    }
+}
+
+/// Light `b`: r2.x = the spot factor `min(max((cos - c.z) * c.w, tiny) ^ c.x, 1)`, from r11.
+fn push_spot(t: &mut Vec<u32>, b: u32) {
+    use asm::{ADD, CONST, MUL, TEMP, dst, neg, op, src, src_c};
+    const MAX: u32 = 0x0B;
+    const MIN: u32 = 0x0A;
+    const POW: u32 = 0x20;
+    t.extend([
+        op(asm::DP3, 3),
+        dst(TEMP, 1, 1),
+        src(CONST, b + 1),
+        neg(src(TEMP, 11)),
+        op(ADD, 3),
+        dst(TEMP, 1, 1),
+        src_c(TEMP, 1, 0),
+        neg(src_c(CONST, b + 3, 2)),
+        op(MUL, 3),
+        dst(TEMP, 1, 1),
+        src_c(TEMP, 1, 0),
+        src_c(CONST, b + 3, 3),
+        op(MAX, 3),
+        dst(TEMP, 1, 1),
+        src_c(TEMP, 1, 0),
+        src_c(CONST, TINY, 0),
+        op(POW, 3),
+        dst(TEMP, 2, 1),
+        src_c(TEMP, 1, 0),
+        src_c(CONST, b + 3, 0),
+        op(MIN, 3),
+        dst(TEMP, 2, 1),
+        src_c(TEMP, 2, 0),
+        src_c(CONST, 0, 1),
+    ]);
+}
+
+/// Light `b`: r2.z = the attenuation, from r10 (distance squared, 1 / distance) and r2.x (spot).
+fn push_attenuation(t: &mut Vec<u32>, b: u32) {
+    use asm::{ADD, CONST, MAD, MUL, TEMP, dst, neg, op, src_c};
+    const RCP: u32 = 6;
+    t.extend([
+        // r1.x = distance, r1.y = c.x + c.y * d + c.z * d^2, r1.z = 1 / r1.y
+        op(MUL, 3),
+        dst(TEMP, 1, 1),
+        src_c(TEMP, 10, 0),
+        src_c(TEMP, 10, 1),
+        op(MUL, 3),
+        dst(TEMP, 1, 2),
+        src_c(TEMP, 1, 0),
+        src_c(CONST, b + 4, 1),
+        op(MAD, 4),
+        dst(TEMP, 1, 2),
+        src_c(TEMP, 10, 0),
+        src_c(CONST, b + 4, 2),
+        src_c(TEMP, 1, 1),
+        op(ADD, 3),
+        dst(TEMP, 1, 2),
+        src_c(TEMP, 1, 1),
+        src_c(CONST, b + 4, 0),
+        op(RCP, 2),
+        dst(TEMP, 1, 4),
+        src_c(TEMP, 1, 1),
+        // r2.y = attenuation with the spot term when the spot flag (c(b+1).w) is set
+        op(ADD, 3),
+        dst(TEMP, 2, 2),
+        src_c(TEMP, 2, 0),
+        neg(src_c(CONST, 0, 1)),
+        op(MUL, 3),
+        dst(TEMP, 2, 2),
+        src_c(TEMP, 2, 1),
+        src_c(CONST, b + 1, 3),
+        op(MAD, 4),
+        dst(TEMP, 2, 2),
+        src_c(TEMP, 1, 2),
+        src_c(TEMP, 2, 1),
+        src_c(TEMP, 1, 2),
+        // r2.z = no attenuation when the directional flag (c(b).w) is set
+        op(ADD, 3),
+        dst(TEMP, 2, 4),
+        neg(src_c(TEMP, 2, 1)),
+        src_c(CONST, 0, 1),
+        op(MAD, 4),
+        dst(TEMP, 2, 4),
+        src_c(CONST, b, 3),
+        src_c(TEMP, 2, 2),
+        src_c(TEMP, 2, 1),
+    ]);
+}
+
+/// Light `b`: adds `max(n . l, 0) * attenuation * colour` to r4 (r0 world normal, r2.z
+/// attenuation, r11 unit vector to the light).
+fn push_light_sum(t: &mut Vec<u32>, b: u32) {
+    use asm::{ADD, CONST, MAD, MUL, TEMP, dst, neg, op, src, src_c};
+    const MAX: u32 = 0x0B;
+    t.extend([
+        // r3 = direction to the light: -direction for a directional light
+        op(ADD, 3),
+        dst(TEMP, 3, 0xF),
+        neg(src(TEMP, 11)),
+        neg(src(CONST, b + 1)),
+        op(MAD, 4),
+        dst(TEMP, 3, 0xF),
+        src_c(CONST, b, 3),
+        src(TEMP, 3),
+        src(TEMP, 11),
+        op(asm::DP3, 3),
+        dst(TEMP, 3, 1),
+        src(TEMP, 0),
+        src(TEMP, 3),
+        op(MAX, 3),
+        dst(TEMP, 3, 1),
+        src_c(TEMP, 3, 0),
+        src_c(CONST, 0, 0),
+        op(MUL, 3),
+        dst(TEMP, 3, 2),
+        src_c(TEMP, 3, 0),
+        src_c(TEMP, 2, 2),
+        op(MAD, 4),
+        dst(TEMP, 4, 0xF),
+        src(CONST, b),
+        src_c(TEMP, 3, 1),
+        src(TEMP, 4),
+    ]);
 }
 
 /// The end of the full shader: the lighting sum in r4 goes to the output (colour 0, or texture
@@ -543,10 +738,13 @@ fn lit_scale_show_pixel_tokens() -> Vec<u32> {
     let mut t = vec![0xFFFF_0200, op(DEF, 5), dst(CONST, 31, 0xF)];
     t.extend([0.5_f32, 0.5, 0.5, 1.0].map(f32::to_bits));
     t.extend([
+        op(MOV, 2),
+        dst(TEMP, 1, 0xF),
+        src(CONST, 31),
         op(MUL, 3),
         dst(TEMP, 0, 7),
         src(CONST, GAMMA_CONSTANT),
-        src(CONST, 31),
+        src(TEMP, 1),
         op(MOV, 2),
         dst(TEMP, 0, 8),
         asm::src_c(CONST, 31, 3),
@@ -635,6 +833,27 @@ fn to_bytes(tokens: &[u32]) -> Vec<u8> {
     tokens.iter().flat_map(|t| t.to_le_bytes()).collect()
 }
 
+/// The file of one lit vertex stage. Stages 20 and 22 evaluate local lights and carry one dynamic
+/// combo per light count (0 to [`MAX_LIGHTS`]), chosen at draw time; the others have one.
+fn stage_file(stage: u32) -> ShaderFile {
+    if stage != 20 && stage != 22 {
+        return single(to_bytes(&lit_vertex_tokens(stage, 0)));
+    }
+    ShaderFile {
+        centroid_mask: 0,
+        source_crc: 0,
+        static_combos: vec![StaticCombo {
+            id: 0,
+            dynamic: (0..=MAX_LIGHTS)
+                .map(|lights| DynamicCombo {
+                    id: lights,
+                    bytecode: to_bytes(&lit_vertex_tokens(stage, lights)),
+                })
+                .collect(),
+        }],
+    }
+}
+
 fn single(bytecode: Vec<u8>) -> ShaderFile {
     ShaderFile {
         centroid_mask: 0,
@@ -654,7 +873,7 @@ fn single(bytecode: Vec<u8>) -> ShaderFile {
 pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     let vertex = single(to_bytes(&TEST_VERTEX_TOKENS));
     let pixel = single(to_bytes(&TEST_PIXEL_TOKENS));
-    let lit_vertex = single(to_bytes(&lit_vertex_tokens(9)));
+    let lit_vertex = single(to_bytes(&lit_vertex_tokens(9, 0)));
     let lit_pixel = single(to_bytes(&lit_pixel_tokens()));
     let mut files = vec![
         (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
@@ -671,8 +890,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
     ];
     for (stage, name) in LIT_STAGE_NUMBERS.into_iter().zip(LIT_VERTEX_STAGES) {
-        let file = single(to_bytes(&lit_vertex_tokens(stage)));
-        files.push((format!("{name}.vcs"), file.to_bytes()?));
+        files.push((format!("{name}.vcs"), stage_file(stage).to_bytes()?));
     }
     Ok(files)
 }
