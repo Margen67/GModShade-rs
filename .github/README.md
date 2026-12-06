@@ -173,6 +173,15 @@ its model-space direction (+X red, +Y green, +Z blue, others black) and, unlike 
 this one must not change when you rotate the cube. Then `gmodshade/test_lit_s2` (world normal,
 should now move with rotation) and `gmodshade/test_lit` in bright and dark places.
 
+Latest: `test_lit_decoded_normal` and `test_lit_s2` (both early exits after the normal decode) are
+still rejected by Direct3D while `test_lit` (the full shader) is accepted. Two new materials run the
+*whole* shader but show an intermediate value at the end: `gmodshade/test_lit_full_decoded` (the
+decoded model-space normal: +X red, +Y green, +Z blue on the cube, unchanged by rotation) and
+`gmodshade/test_lit_full_world` (the world-space normal: should stay on the same world directions
+when the cube is rotated). Also, `test_lit` was reported to change brightness with the player's
+*view angle*, which would mean `c58..c60` hold a view-space matrix: stand still, apply
+`gmodshade/test_lit_c58` and turn only the camera, and say whether its colour changes.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

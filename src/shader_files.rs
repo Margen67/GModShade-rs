@@ -18,7 +18,7 @@ pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
 pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
 /// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
 /// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 14] = [
+pub const LIT_VERTEX_STAGES: [&str; 16] = [
     "gmodshade_lit1_vs20",
     "gmodshade_lit2_vs20",
     "gmodshade_lit3_vs20",
@@ -33,6 +33,8 @@ pub const LIT_VERTEX_STAGES: [&str; 14] = [
     "gmodshade_lit12_vs20",
     "gmodshade_lit13_vs20",
     "gmodshade_lit14_vs20",
+    "gmodshade_lit15_vs20",
+    "gmodshade_lit16_vs20",
 ];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
@@ -371,8 +373,15 @@ fn lit_vertex_tokens(stage: u32) -> Vec<u32> {
             ]);
         }
     }
-    // oD0 = r4 (every component of every temporary has been written)
-    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, 4)]);
+    // oD0 = r4 (every component of every temporary has been written). Diagnostic stages 16
+    // and 17 run everything above but show the decoded model-space normal (r5) or the world
+    // normal (r0) instead, to tell an early exit apart from the decode itself.
+    let shown = match stage {
+        16 => DECODED_NORMAL,
+        17 => 0,
+        _ => 4,
+    };
+    t.extend([op(MOV, 2), dst(COLOR_OUT, 0, 0xF), src(TEMP, shown)]);
     t.push(0x0000_FFFF);
     t
 }
@@ -515,7 +524,8 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ];
     // Stages 1 to 8 are the ladder; the rest are diagnostics (10 transposed matrix, 11 raw normal,
-    // 12 to 14 the raw matrix registers, 15 the decoded normal).
+    // 12 to 14 the raw matrix registers, 15 the decoded normal as an early exit, 16 and 17 the full shader showing the decoded and the
+    // world normal).
     for (stage, name) in (1..=8)
         .chain([10, 11, 12, 13, 14, 15])
         .zip(LIT_VERTEX_STAGES)

@@ -279,7 +279,7 @@ unsafe fn lit_level(params: Vars) -> c_int {
 }
 
 /// Vertex shader names for the debugging ladder, indexed by stage minus one.
-const LIT_STAGE_SHADERS: [&CStr; 14] = [
+const LIT_STAGE_SHADERS: [&CStr; 16] = [
     c"gmodshade_lit1_vs20",
     c"gmodshade_lit2_vs20",
     c"gmodshade_lit3_vs20",
@@ -294,6 +294,8 @@ const LIT_STAGE_SHADERS: [&CStr; 14] = [
     c"gmodshade_lit12_vs20",
     c"gmodshade_lit13_vs20",
     c"gmodshade_lit14_vs20",
+    c"gmodshade_lit15_vs20",
+    c"gmodshade_lit16_vs20",
 ];
 
 /// Index of `$color` in the base parameters.
