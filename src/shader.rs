@@ -226,6 +226,17 @@ extern "C" fn get_num_params(_: *const Shader) -> c_int {
     BASE_PARAMS.len() as c_int
 }
 
+/// The pixel shader register the lit shader reads its light scale from.
+const LIGHT_SCALE_REGISTER: c_int = 1;
+
+/// The light scale: 1.0 unless the debugging variable `GMODSHADE_LIGHT_SCALE` holds a number.
+fn light_scale() -> f32 {
+    std::env::var("GMODSHADE_LIGHT_SCALE")
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(1.0)
+}
+
 /// Index of `$flags2` in the base parameters.
 const FLAGS2_PARAM: usize = 2;
 
@@ -428,7 +439,11 @@ extern "C" fn draw_elements(
     static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
     static DRAWS: AtomicU32 = AtomicU32::new(0);
     // SAFETY: `params` is the engine's parameter array.
-    let level = unsafe { lit_level(params) };
+    // Level 1 (the default lit material) uses the stock-structure shaders, as level 20.
+    let level = match unsafe { lit_level(params) } {
+        1 => 20,
+        other => other,
+    };
     let lit = level != 0;
     if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
         crate::log::info(&format!(
@@ -497,6 +512,12 @@ extern "C" fn draw_elements(
         // pass; `params` is this material's parameter array, whose `$basetexture` is index 6.
         unsafe {
             crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
+            if lit && matches!(level, 20 | 22) {
+                // The lit pixel shader's light scale, in c1 (which the stock lit shaders set on
+                // every draw themselves, unlike c30). `GMODSHADE_LIGHT_SCALE` overrides it.
+                let scale = light_scale();
+                crate::api::set_pixel_shader_constant(api, LIGHT_SCALE_REGISTER, &[scale; 4]);
+            }
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
             if lit {
                 static PROBES: AtomicU32 = AtomicU32::new(0);

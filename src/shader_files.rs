@@ -640,6 +640,9 @@ fn finish_lit(mut t: Vec<u32>, stage: u32) -> Vec<u32> {
 }
 
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
+/// Register 1 of the scaled pixel shader: the light scale, set from the module on every draw.
+const LIGHT_SCALE_CONSTANT: u32 = 1;
+
 /// Register 30: `cLightScale` for the engine's shaders (the scaled shader reads what the engine
 /// puts there); the gamma shader defines it itself as 1/2.2.
 const GAMMA_CONSTANT: u32 = 30;
@@ -695,7 +698,8 @@ fn lit_pixel_tokens() -> Vec<u32> {
     t
 }
 
-/// The pixel shader of the stock structure: `texture * tint * lighting(t1) * c30.x`.
+/// The pixel shader of the stock structure: `texture * tint * lighting(t1) * scale`, with the
+/// scale from register 1 (the stock shader reads the engine's `c30.x`, which is not set for us).
 fn lit_scaled_pixel_tokens() -> Vec<u32> {
     use asm::{CONST, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src, src_c};
     vec![
@@ -724,7 +728,7 @@ fn lit_scaled_pixel_tokens() -> Vec<u32> {
         op(MUL, 3),
         dst(TEMP, 0, 7),
         src(TEMP, 0),
-        src_c(CONST, GAMMA_CONSTANT, 0),
+        src_c(CONST, LIGHT_SCALE_CONSTANT, 0),
         op(MOV, 2),
         dst(PIXEL_OUT, 0, 0xF),
         src(TEMP, 0),

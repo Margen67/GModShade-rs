@@ -253,6 +253,17 @@ something the engine sets for our draws (the stock shaders set it themselves), s
 shader's `c30.x` scale cannot be trusted yet; where the stock shaders set it, and to what, is the
 next thing to find.
 
+Result (build 239d7eb): with the vertex-lit flag set, the lit materials no longer depend on the view
+angle and react to light; `test_lit_stock_scale` is brighter than `test_lit`, which does not
+brighten much beside a light (it has no local lights), and `test_lit_lights_only` looks worst.
+Next build: `test_lit` (level 1) now uses the same shaders as level 20 (ambient cube, up to two
+local lights, texture * lighting * scale); the scale comes from `c1` (set by the module on every
+draw, default 1.0) because the engine does not set `c30` for our draws and I could not find where the
+stock shaders set it. To find the scale the stock shader effectively uses, put
+`GMODSHADE_LIGHT_SCALE` (a number, e.g. `0.5`, `1`, `2`) in the environment before starting the
+game, set `gmodshade/test_lit` and `gmodshade/ref_stock_lit` on the same prop in the same spot and
+compare; the console lists the variable at start-up.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
