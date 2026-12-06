@@ -92,9 +92,10 @@ const MODEL_MATRIX: u32 = 58;
 const AMBIENT_CUBE: u32 = 21;
 
 /// The version token, the input declarations (position v0, normal v1, texcoord 0 v2) and the
-/// position and texcoord outputs shared by every lit vertex shader.
+/// constants `c0` to `c2` for the normal decode, and the position and texcoord outputs shared by
+/// every lit vertex shader.
 fn vertex_prologue() -> Vec<u32> {
-    use asm::{CONST, INPUT, MOV, POSITION_OUT, TEXCOORD_OUT, dst, op, src};
+    use asm::{CONST, DEF, INPUT, MOV, POSITION_OUT, TEXCOORD_OUT, dst, op, src};
     // The register token of a `dcl` carries the write mask in the swizzle field.
     let mut t = vec![
         0xFFFE_0200,
@@ -109,6 +110,17 @@ fn vertex_prologue() -> Vec<u32> {
         0x8000_0005,
         dst(INPUT, 2, 0xF),
     ];
+    // `def` instructions come straight after the declarations, before any real instruction, as
+    // the shader compiler orders them.
+    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0)
+    for (register, values) in [
+        (0, [0.0_f32, 1.0, 0.0, 0.0]),
+        (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
+        (2, [-2.0, 1.0, 0.0, 0.0]),
+    ] {
+        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
+        t.extend(values.map(f32::to_bits));
+    }
     // oPos = v0 * (c4..c7)
     for (row, mask) in [(4, 1), (5, 2), (6, 4), (7, 8)] {
         t.extend([
@@ -176,16 +188,7 @@ const DECODED_NORMAL: u32 = 5;
 /// (z takes the first sign bit of byte x). The arithmetic was read off the stock lit vertex
 /// shaders' compressed combos; the constants are ours, defined in the shader.
 fn push_decode_normal(t: &mut Vec<u32>) {
-    use asm::{ABS, ADD, CONST, DEF, INPUT, MAD, MUL, NRM, SLT, TEMP, dst, neg, op, src, src_c};
-    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0)
-    for (register, values) in [
-        (0, [0.0_f32, 1.0, 0.0, 0.0]),
-        (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
-        (2, [-2.0, 1.0, 0.0, 0.0]),
-    ] {
-        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
-        t.extend(values.map(f32::to_bits));
-    }
+    use asm::{ABS, ADD, CONST, INPUT, MAD, MUL, NRM, SLT, TEMP, dst, neg, op, src, src_c};
     let zero = src_c(CONST, 0, 0);
     t.extend([
         // r1.xy = byte - 128; r3.xy = 1 where that is negative (first sign flags)
