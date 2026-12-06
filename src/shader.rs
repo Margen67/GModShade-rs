@@ -429,11 +429,16 @@ extern "C" fn draw_elements(
             let vertex = if !lit || std::env::var_os("GMODSHADE_LIT_VS_TEST").is_some() {
                 c"gmodshade_test_vs20"
             } else if level >= 2 {
-                usize::try_from(level - 2)
+                let chosen = usize::try_from(level - 2)
                     .ok()
                     .and_then(|stage| LIT_STAGE_SHADERS.get(stage))
-                    .copied()
-                    .unwrap_or(c"gmodshade_lit_vs20")
+                    .copied();
+                chosen.unwrap_or_else(|| {
+                    crate::log::info(&format!(
+                        "WARNING: $gmodshade_lit {level} is out of range, using the full shader"
+                    ));
+                    c"gmodshade_lit_vs20"
+                })
             } else {
                 c"gmodshade_lit_vs20"
             };

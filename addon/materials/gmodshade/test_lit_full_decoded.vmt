@@ -2,5 +2,5 @@
 {
 	"$basetexture" "dev/graygrid"
 	"$model" 1
-	"$gmodshade_lit" 17
+	"$gmodshade_lit" 16
 }

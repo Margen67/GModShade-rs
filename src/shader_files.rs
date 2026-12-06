@@ -36,6 +36,13 @@ pub const LIT_VERTEX_STAGES: [&str; 16] = [
     "gmodshade_lit15_vs20",
     "gmodshade_lit16_vs20",
 ];
+/// The stage number of each entry of [`LIT_VERTEX_STAGES`].
+///
+/// This is the argument of `lit_vertex_tokens`. The `$gmodshade_lit` value that selects entry `i`
+/// is `i + 2` (so 1 is the full shader, 2 to 9 the ladder stages 1 to 8, and 10 to 17 the
+/// diagnostics 10 to 17). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
+pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] =
+    [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17];
 /// Name of the lit pixel shader.
 pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
 
@@ -523,13 +530,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
     ];
-    // Stages 1 to 8 are the ladder; the rest are diagnostics (10 transposed matrix, 11 raw normal,
-    // 12 to 14 the raw matrix registers, 15 the decoded normal as an early exit, 16 and 17 the full shader showing the decoded and the
-    // world normal).
-    for (stage, name) in (1..=8)
-        .chain([10, 11, 12, 13, 14, 15])
-        .zip(LIT_VERTEX_STAGES)
-    {
+    for (stage, name) in LIT_STAGE_NUMBERS.into_iter().zip(LIT_VERTEX_STAGES) {
         let file = single(to_bytes(&lit_vertex_tokens(stage)));
         files.push((format!("{name}.vcs"), file.to_bytes()?));
     }
@@ -573,6 +574,19 @@ mod tests {
         assert_eq!(dst(PIXEL_OUT, 0, 0xF), 0x800F_0800);
         assert_eq!(dst(TEXTURE, 0, 3), 0xB003_0000);
         assert_eq!(op(9, 3), 0x0300_0009);
+    }
+
+    /// Every named lit vertex shader must actually be generated (a missing one fails in game
+    /// with "Couldn't load vertex shader").
+    #[test]
+    fn every_named_shader_is_generated() {
+        let files = files().expect("shader files build");
+        for name in LIT_VERTEX_STAGES {
+            assert!(
+                files.iter().any(|(file, _)| *file == format!("{name}.vcs")),
+                "{name} is not generated"
+            );
+        }
     }
 
     #[test]
