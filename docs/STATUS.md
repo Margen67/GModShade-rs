@@ -18,7 +18,7 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 1. Material-flag state (`src/flag_state.rs`) is **confirmed in game** for `$ignorez`, `$nocull` and `$wireframe` (the other bits are implemented from the same routine but not exercised); `$color2` (VMT tint), `$additive`, `$translucent` blending and the entity's colour and alpha
    (`SetColor`, which the engine writes into `$color`/`$alpha` on props) are **confirmed in game**
-   (`src/shader.rs`, blend table in `src/flag_state.rs`); `$alphatest` and more parameters are open.
-2. Lighting: props are done as above. Open: check spot/directional lights and the light count above two; then `$alphatest` and the other VMT parameters, skinning, world/lightmaps/displacements, decals, flashlights. The lighting debugging ladder (`$gmodshade_lit` 2 to 22, the `test_lit_*` materials) can be removed once nothing needs it.
+   (`src/shader.rs`, blend table in `src/flag_state.rs`); `$alphatest` (state set from the flag and `$alphatestreference`, as the stock helper does) is implemented with test materials, **not yet run in game**; more parameters are open.
+2. Lighting: props are done as above. Open: check spot/directional lights and the light count above two; then the other VMT parameters, skinning, world/lightmaps/displacements, decals, flashlights. The lighting debugging ladder (`$gmodshade_lit` 2 to 22, the `test_lit_*` materials) can be removed once nothing needs it.
 3. Lua API, reload/lifecycle.
 4. Shader model 3.0 (`vs_3_0`/`ps_3_0`): not mentioned anywhere yet; everything generated so far is `vs_2_0`/`ps_2_0`. Check which models the stock `.vcs` files use, whether the engine accepts a 3.0 token from our `.vcs` files, and whether it is needed for local lights (more instructions and constants, dynamic flow control). Do this once the 2.0 lighting is accurate, or earlier if local lights do not fit in 2.0.

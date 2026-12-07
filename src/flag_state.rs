@@ -25,6 +25,8 @@ pub const WIREFRAME: i32 = 1 << 28;
 /// Allow alpha to coverage: bit 29.
 pub const ALPHA_TO_COVERAGE: i32 = 1 << 29;
 
+/// `$alphatest`: bit 8. The stock helper calls `EnableAlphaTest` with exactly this bit.
+pub const ALPHA_TEST: i32 = 1 << 8;
 /// `$additive`: bit 7.
 pub const ADDITIVE: i32 = 1 << 7;
 /// `$translucent`: bit 21 (also what the game's own `IsTranslucent` tests).
@@ -58,11 +60,23 @@ pub const SLOT_POLYGON_OFFSET: usize = 4;
 pub const SLOT_POLYGON_MODE: usize = 19;
 /// Slot 20: bit 3 of the byte at `+0x268` (culling).
 pub const SLOT_CULLING: usize = 20;
+/// Slot 17: bit 7 of the byte at `+0x268` (alpha test on or off).
+pub const SLOT_ALPHA_TEST: usize = 17;
+/// Slot 18: the alpha function and reference.
+///
+/// The function (0..=7) is stored plus one at `+0x3c`, so it is the D3D comparison enum minus
+/// one; the reference is multiplied by a constant and stored as an integer at `+0x40`.
+pub const SLOT_ALPHA_FUNC: usize = 18;
+/// The alpha function the stock helper passes with `$alphatestreference`.
+///
+/// 6 is greater-or-equal in the usual ordering (never, less, equal, less-or-equal, greater, not
+/// equal, greater-or-equal, always).
+pub const ALPHA_FUNC_GREATER_EQUAL: i32 = 6;
 /// Slot 48: bit 6 of the byte at `+0x269` (alpha to coverage).
 pub const SLOT_ALPHA_TO_COVERAGE: usize = 48;
 
 /// One call on the engine's `IShaderShadow`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StateCall {
     /// A slot taking one boolean.
     Bool(usize, bool),
@@ -70,6 +84,8 @@ pub enum StateCall {
     Int(usize, i32),
     /// A slot taking two integers.
     IntPair(usize, i32, i32),
+    /// A slot taking an integer and a float.
+    IntFloat(usize, i32, f32),
 }
 
 /// The calls to make, in the stock routine's order, after the state has been reset.
@@ -95,6 +111,27 @@ pub fn calls_for(flags: i32) -> Vec<StateCall> {
     }
     if flags & ALPHA_TO_COVERAGE != 0 {
         calls.push(StateCall::Bool(SLOT_ALPHA_TO_COVERAGE, true));
+    }
+    calls
+}
+
+/// The alpha test state for `$alphatest`, as the stock helper sets it.
+///
+/// The test is switched on from the flag, and the function is set to greater-or-equal only when
+/// `$alphatestreference` is above zero (otherwise the reset state's function stays). Nothing
+/// without the flag.
+#[must_use]
+pub fn alpha_test_calls_for(flags: i32, reference: f32) -> Vec<StateCall> {
+    if flags & ALPHA_TEST == 0 {
+        return Vec::new();
+    }
+    let mut calls = vec![StateCall::Bool(SLOT_ALPHA_TEST, true)];
+    if reference > 0.0 {
+        calls.push(StateCall::IntFloat(
+            SLOT_ALPHA_FUNC,
+            ALPHA_FUNC_GREATER_EQUAL,
+            reference,
+        ));
     }
     calls
 }
@@ -154,7 +191,8 @@ mod tests {
             .map(|call| match *call {
                 StateCall::Bool(slot, _)
                 | StateCall::Int(slot, _)
-                | StateCall::IntPair(slot, _, _) => slot,
+                | StateCall::IntPair(slot, _, _)
+                | StateCall::IntFloat(slot, _, _) => slot,
             })
             .collect();
         assert_eq!(slots, [3, 2, 4, 2, 20, 1, 19, 48]);
@@ -176,6 +214,23 @@ mod tests {
             blend_calls_for(ADDITIVE | TRANSLUCENT)[2],
             StateCall::IntPair(16, 1, 1)
         );
+    }
+
+    #[test]
+    fn alpha_test_follows_the_flag_and_the_reference() {
+        assert_eq!(alpha_test_calls_for(0, 0.5), []);
+        assert_eq!(alpha_test_calls_for(i32::MIN | NO_CULL, 0.5), []);
+        assert_eq!(
+            alpha_test_calls_for(ALPHA_TEST, 0.0),
+            [StateCall::Bool(17, true)]
+        );
+        assert_eq!(
+            alpha_test_calls_for(ALPHA_TEST | NO_CULL, 0.25),
+            [StateCall::Bool(17, true), StateCall::IntFloat(18, 6, 0.25)]
+        );
+        // A negative or NaN reference is treated as unset.
+        assert_eq!(alpha_test_calls_for(ALPHA_TEST, -1.0).len(), 1);
+        assert_eq!(alpha_test_calls_for(ALPHA_TEST, f32::NAN).len(), 1);
     }
 
     #[test]

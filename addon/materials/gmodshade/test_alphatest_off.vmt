@@ -1,0 +1,5 @@
+"GModShade_Test"
+{
+	"$basetexture" "gmodshade/alphatest_test"
+	"$model" 1
+}

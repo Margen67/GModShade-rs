@@ -170,7 +170,12 @@ and `$alpha` for models, and VMT tints use `$color2` (index 11 of the same base 
 = `$color` x `$color2`, `$alpha`. Confirmed in game (2191b91): `$color2` from the VMT tints (green grid), `SetColor` on the entity
 changes the prop's colour, `$translucent` with `SetRenderMode(RENDERMODE_TRANSCOLOR)` and
 `SetColor(..., 128)` gives half transparency (the alpha only arrives with `SetColor`), and
-`$additive` adds light. Not yet done: `$alphatest`.
+`$additive` adds light. `$alphatest`: the stock helper in `stdshader_dx9.dll` (around RVA `0x15c60`) calls `IShaderShadow` slot 17
+(`EnableAlphaTest`, bit 7 of the byte at `+0x268`) with bit 8 of `$flags`, and, when
+`$alphatestreference` (type 7 float, default `"0.0"` in most of the stock table; `"0.7"` in one entry)
+is above zero, slot 18 (`AlphaFunc`, a switch over 0..=7 that stores the argument plus one at `+0x3c` and the scaled
+reference at `+0x40`) with function 6 and the reference (greater-or-equal in the usual ordering).
+Names inferred; implemented in `src/flag_state.rs`; not yet confirmed in game.
 
 ## `IFileSystem::LoadModule` (filesystem_stdio.dll, static)
 

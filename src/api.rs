@@ -212,6 +212,21 @@ pub(crate) unsafe fn apply_blend_state(shadow: *const c_void, flags: c_int) {
     }
 }
 
+/// Makes the alpha test calls [`crate::flag_state::alpha_test_calls_for`] chose.
+///
+/// # Safety
+///
+/// As [`apply_flag_state`].
+pub(crate) unsafe fn apply_alpha_test_state(shadow: *const c_void, flags: c_int, reference: f32) {
+    // SAFETY: forwarded contract.
+    unsafe {
+        apply_calls(
+            shadow,
+            &crate::flag_state::alpha_test_calls_for(flags, reference),
+        );
+    }
+}
+
 /// Makes the given `IShaderShadow` calls in order.
 ///
 /// # Safety
@@ -238,6 +253,16 @@ unsafe fn apply_calls(shadow: *const c_void, calls: &[crate::flag_state::StateCa
                 // SAFETY: forwarded contract.
                 unsafe {
                     function(shadow, value);
+                }
+            }
+            StateCall::IntFloat(slot, first, second) => {
+                // SAFETY: the stock helper calls slot 18 with an integer and a float (the float
+                // is the third argument, in `xmm2`).
+                let function: unsafe extern "C" fn(*const c_void, c_int, f32) =
+                    unsafe { method(shadow, slot) };
+                // SAFETY: forwarded contract.
+                unsafe {
+                    function(shadow, first, second);
                 }
             }
             StateCall::IntPair(slot, first, second) => {

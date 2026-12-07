@@ -17,6 +17,7 @@
 pub mod engine;
 pub mod flag_state;
 pub mod shader_files;
+pub mod texture_files;
 pub mod vcs;
 
 #[cfg(windows)]

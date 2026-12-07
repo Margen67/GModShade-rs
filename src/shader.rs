@@ -38,7 +38,7 @@ const fn param(
 
 /// Copied from the table `CBaseShader` uses (40-byte entries: name, help, type, default,
 /// flags). Types: 0 texture, 1 integer, 2 color, 7 float, 10 matrix.
-static BASE_PARAMS: [Param; 14] = [
+static BASE_PARAMS: [Param; 15] = [
     param(c"$flags", c"flags", 1, None, 1),
     param(c"$flags_defined", c"flags_defined", 1, None, 1),
     param(c"$flags2", c"flags2", 1, None, 1),
@@ -89,7 +89,31 @@ static BASE_PARAMS: [Param; 14] = [
         Some(c"0"),
         0,
     ),
+    // Name, type (7 float) and default as the stock shaders' own table has them.
+    param(
+        c"$alphatestreference",
+        c"Alpha reference value",
+        7,
+        Some(c"0.0"),
+        0,
+    ),
 ];
+
+/// Index of `$alphatestreference` in the parameter array.
+const ALPHA_TEST_REFERENCE_PARAM: usize = 14;
+
+/// The material's `$alphatestreference`, 0 when unset.
+///
+/// # Safety
+///
+/// `params` must be the engine's parameter array for this material.
+unsafe fn alpha_test_reference(params: Vars) -> f32 {
+    // SAFETY: the array has `BASE_PARAMS.len()` elements, including this one.
+    let var = unsafe { params.add(ALPHA_TEST_REFERENCE_PARAM).read() };
+    // SAFETY: a non-null element points at a live `IMaterialVar`; a float variable keeps its
+    // value in the first element of the vector (as `$alpha` does, confirmed in game).
+    unsafe { var.as_ref() }.map_or(0.0, |var| var.vector[0])
+}
 
 /// Index of `$gmodshade_lit` in the parameter array.
 const LIT_PARAM: usize = 13;
@@ -471,6 +495,7 @@ extern "C" fn draw_elements(
             let flags = material_flags(params);
             crate::api::apply_flag_state(shadow, flags);
             crate::api::apply_blend_state(shadow, flags);
+            crate::api::apply_alpha_test_state(shadow, flags, alpha_test_reference(params));
             crate::api::enable_texture(shadow, 0, true);
             if matches!(level, 20 | 22) && std::env::var_os("GMODSHADE_SKIP_SRGB").is_none() {
                 // The stock lit shaders have no gamma step: the texture is read as sRGB, the
