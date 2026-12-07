@@ -273,6 +273,10 @@ light's hue. The next build does the same for levels 1 (`test_lit`), 20 and 22 (
 The light scale (default 1.0, `GMODSHADE_LIGHT_SCALE`) may need to be re-checked after this, since
 the brightness changes too.
 
+Result (build 022f730): **confirmed**. `gmodshade/test_lit` and `gmodshade/ref_stock_lit` (`VertexLitGeneric`
+with the same texture) photographed at the same angle and position show no visible difference in a
+difference-mode comparison. See `docs/reverse-engineering/shader-registration.md` for what it took.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

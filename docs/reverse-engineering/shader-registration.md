@@ -231,3 +231,37 @@ the dword at `+0x2d3c` is set, upload 6 vec4s from `+0x1288` to vertex registers
 slot 30 and clear the bit. The pixel-side twin (RVA 0x1f380) uploads the same six vec4s (or
 zeros) to a caller-chosen pixel register. Which engine path calls the vertex commit for a draw,
 and under what condition, is not yet established.
+
+## What made the lit shader match the stock one (all confirmed in game, 2026-12)
+
+Each point was read from the game's DLLs first (static analysis) and then confirmed by the in-game result noted.
+
+- **Light constants only reach the device for vertex-lit materials.** `shaderapidx9.dll` RVA
+  `0x13270` uploads five vec4 per light starting at vertex register `c27` (only lights marked
+  dirty); it is reached from the state-commit function at RVA `0x12d50`, only when the current
+  material's virtual `IsVertexLit` (vtable slot 19 of `CMaterial`, `materialsystem.dll`) is true.
+  That function is `(params[FLAGS2].int_value >> 1) & 1`, so a shader has to set bit 1 of `$flags2`
+  in its own `OnInitShaderParams`, as the stock lit shaders do. Without it our draws read whatever
+  the last stock draw left in `c27..c36`, which changes with draw order (so with the view).
+- **Light layout** (from the stock one-light vertex shader variant): per light five registers,
+  `c(b)` colour and a directional flag (`.w`), `c(b+1)` direction and a spot flag (`.w`),
+  `c(b+2)` position, `c(b+3)` spot parameters (`.x` exponent, `.z` and `.w` the cone terms),
+  `c(b+4)` attenuation constants. Point, spot and directional lights share one formula selected by
+  the flags. The stock `vs_2_0` set has dynamic variants for 0 to 2 lights.
+- **The stock vertex shader writes the lighting to a texture coordinate**, not a colour output (a
+  colour output is clamped to 0..1).
+- **The stock pixel shader has no gamma step**: `IShaderShadow` slot 27 `EnableSRGBWrite(bool)` and
+  slot 28 `EnableSRGBRead(sampler, bool)` are turned on in the snapshot (names inferred from the
+  slots' behaviour and the interface order); the pixel shader is `texture * tint * lighting`, and its
+  final multiply by `c30.x` (`cLightScale` in the shader's constant table) is replaced by our own
+  scale in `c1` (default 1.0), because the engine does not set `c30` for our draws and I did not find
+  where the stock shaders set it. With the scale at 1.0 the result matched `VertexLitGeneric`.
+- **D3D9 quirks found on the way:** `sub` is not accepted in `vs_2_0` (use `add` with a negated
+  source); `nrm` must not read the register it writes; a pixel shader instruction reading two constant
+  registers was rejected; vertex shader instructions may read only one constant register; a shader
+  that fails to be created leaves the draw on the fixed-function pipeline, and the engine reports the
+  failure only once per shader.
+- **Vertex format**: the lit shaders need `0x403` (position, normal, compressed); with the
+  compression flag the normal is a packed `UBYTE4`, decoded in the shader (see the packing notes
+  above).
+
