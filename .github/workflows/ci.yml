@@ -80,6 +80,6 @@ jobs:
           if (!(Get-Module -ListAvailable PSScriptAnalyzer)) {
               Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
           }
-          $results = Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
+          $results = Invoke-ScriptAnalyzer -Path build.ps1 -Severity Warning, Error
           $results | Format-Table -AutoSize
           if ($results) { exit 1 }

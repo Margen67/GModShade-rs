@@ -33,7 +33,7 @@ been tested.
 
 ## Installation (developer builds)
 
-Run `scripts/install-local.ps1` (builds with Rust nightly and `target-cpu=native`, then installs to the default Steam
+Run `build.ps1` (builds with Rust nightly and `target-cpu=native`, then installs to the default Steam
 folder; pass `-GmodDir` otherwise). Release 7z archives from CI unpack into the `garrysmod` folder.
 
 ## Testing the proof of concept

@@ -15,7 +15,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $env:POWERSHELL_TELEMETRY_OPTOUT = '1'
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = $PSScriptRoot
 $target = 'x86_64-pc-windows-msvc'
 
 if (!(Test-Path -LiteralPath (Join-Path $GmodDir 'garrysmod'))) {
