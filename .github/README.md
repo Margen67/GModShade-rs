@@ -34,7 +34,40 @@ been tested.
 ## Installation (developer builds)
 
 Run `build.ps1` (builds with Rust nightly and `target-cpu=native`, then installs to the default Steam
-folder; pass `-GmodDir` otherwise). Release 7z archives from CI unpack into the `garrysmod` folder.
+folder; pass `-GmodDir` otherwise). Release 7z archives from CI unpack into the `garrysmod` folder. The addon is installed as `addons/gmodshade-rs` (an older `addons/gmodshade` folder is left alone; remove it yourself once migrated, or two copies of the materials are mounted).
+
+## Quick test: `gmodshaders_test`
+
+On `gm_construct` (singleplayer or as superadmin), run `gmodshaders_test` in the console. It teleports you to
+`-162 -912 -79.97` looking along `0 -90 0`, removes the cubes of an earlier run and spawns a frozen
+`prop_physics` cube per `materials/gmodshade/*.vmt` from x 563 to x -867 (y -1655, z -48), each with its
+material set and its name drawn below it (z -90, point filtered, not antialiased). On other maps it only prints
+that it works on `gm_construct` only. Related console variables: `gmodshade_test_model` (server, the cube
+model), `gmodshade_test_text_vertical` (1 reads the labels top to bottom so neighbours do not overlap, 0 draws them
+horizontally) and `gmodshade_test_text_height` (-90). **Not tested in game yet**: the label orientation is
+calculated, not verified; if the text is mirrored or edge-on, tell me what you see.
+
+## Debugging console variables
+
+These replace the former `GMODSHADE_*` environment variables. They are client console variables created by
+the addon's Lua; the native module cannot register engine console variables itself (that needs engine
+interfaces that have not been analysed), so the Lua writes every value to
+`garrysmod/data/gmodshade-rs_settings.txt` whenever one changes and the module re-reads that file (twice a second
+at most). The ones marked *reload* only apply to materials that are (re)built, so the addon runs
+`mat_reloadallmaterials` half a second after a change (**untested whether that command exists and does what is
+needed**; if not, change level or `retry`). The module logs `debug variables: none set (all defaults)` or
+`WARNING: debug variables changed from their defaults: ...` whenever the state changes.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `gmodshade_light_scale` | `1` | multiplier on the lit shader's lighting, live |
+| `gmodshade_skip_ambient_cube` | `0` | do not upload the ambient cube, live |
+| `gmodshade_skip_srgb` | `0` | no sRGB read/write on lit materials, *reload* |
+| `gmodshade_skip_vertex_lit` | `0` | do not mark lit materials vertex lit, *reload* |
+| `gmodshade_skip_reset` | `0` | skip the snapshot state reset, *reload* |
+| `gmodshade_vertex_format` | empty | hexadecimal vertex format override, *reload* |
+| `gmodshade_lit_vs_test` | `0` | lit materials use the test vertex shader, *reload* |
+| `gmodshade_lit_ps_test` | `0` | lit materials use the test pixel shader, *reload* |
 
 ## Testing the proof of concept
 
@@ -45,7 +78,7 @@ The console splits commands at `;`, so each line below is a single command.
    Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
 3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
    `lua_run player.GetByID(1):GetEyeTrace().Entity:SetMaterial("gmodshade/test")`
-   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aids: setting `GMODSHADE_SKIP_RESET` (any value) skips the snapshot-state reset the stock shaders do, which brings back the see-through look; the environment variable `GMODSHADE_VERTEX_FORMAT`, hexadecimal, overrides the vertex format flags the test shader declares; set it before starting the game.) Expected: the prop is drawn with `dev/dev_measuregeneric01`, unchanged in colour (the shader multiplies it by `$color` and `$alpha`, both default to 1; the earlier blue-cast demo is gone). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
+   Console should print `InitShaderInstance ran...` and `DrawElements: ...` lines (first few only). (Debugging aids: setting the console variable `gmodshade_skip_reset 1` skips the snapshot-state reset the stock shaders do, which brings back the see-through look; the console variable `gmodshade_vertex_format`, hexadecimal, overrides the vertex format flags the test shader declares; see the table above.) Expected: the prop is drawn with `dev/dev_measuregeneric01`, unchanged in colour (the shader multiplies it by `$color` and `$alpha`, both default to 1; the earlier blue-cast demo is gone). If the engine cannot find or load the shader files it prints `Couldn't load vertex shader gmodshade_test_vs20` (or `pixel`), please send that line. A crash or a missing/black prop is also useful to hear about.
 4. Please report the console output either way.
 
 Material flags (`$ignorez`, `$nocull`, `$wireframe`) are applied the way the stock shaders do.
@@ -90,12 +123,12 @@ Please report one of: lit shading that follows the world lighting (good); a unif
 (constants zero-normal). The console line `DrawElements: snapshot pass` shows the vertex format.
 
 First run: the engine printed `Failed to create shader` and drew nothing, so Direct3D rejected one
-of the two lit shaders. To find which, start the game with `GMODSHADE_LIT_VS_TEST=1` (lit pixel
-shader + test vertex shader) or `GMODSHADE_LIT_PS_TEST=1` (the reverse); the run without the
+of the two lit shaders. To find which, set the console variable `gmodshade_lit_vs_test 1` (lit pixel
+shader + test vertex shader) or `gmodshade_lit_ps_test 1` (the reverse); the run without the
 error names the stage that was good.
 
 Result of that bisect: the lit pixel shader is accepted, the lit **vertex** shader is rejected
-(`GMODSHADE_LIT_VS_TEST=1` draws, always bright). To find the offending instruction there is a
+(`gmodshade_lit_vs_test 1` draws, always bright). To find the offending instruction there is a
 ladder of truncated vertex shaders, each with its own material: `gmodshade/test_lit_s1` (reads
 the first ambient-cube register), `_s2` (adds the world normal), `_s3` (adds n² and the sign
 mask), `_s4` (adds one axis of the cube). Apply each to a prop and report which print
@@ -126,7 +159,7 @@ retest `_s4` to `_s6` and `gmodshade/test_lit`.
 All lit stages now draw, but the result was black or flat. Earlier I called dynamic-API slot 45
 thinking it loads the ambient cube; it actually uploads fog parameters, which was wrong. Lit
 materials now call slot 46, which uploads the engine's ambient cube to `c21..c26` when it has
-changed (set `GMODSHADE_SKIP_AMBIENT_CUBE=1` to skip it). Please retest `test_lit_s1`, `_s2` and `test_lit`
+changed (set `gmodshade_skip_ambient_cube 1` to skip it). Please retest `test_lit_s1`, `_s2` and `test_lit`
 and say what *colour* each is (black, white, grey, tinted?) and whether `test_lit` now changes
 with the lighting. The model matrix rows (`c58..c60`), used for the normal, are not yet known to
 be filled.
@@ -134,9 +167,8 @@ be filled.
 ### Debug variables
 
 The module logs, at start-up, `debug variables: none set (all defaults)` or
-`WARNING: debug variables changed from their defaults: ...` listing every `GMODSHADE_*`
-environment variable that is set (`GMODSHADE_VERTEX_FORMAT`, `GMODSHADE_SKIP_RESET`,
-`GMODSHADE_LIT_VS_TEST`, `GMODSHADE_LIT_PS_TEST`, `GMODSHADE_SKIP_AMBIENT_CUBE`, ...). Check that
+`WARNING: debug variables changed from their defaults: ...` listing every `gmodshade_*`
+debugging console variable that is not at its default. Check that
 line before trusting a test.
 
 Lit materials also log `light state getter bytes ..., int getters ...` for their first draws:
@@ -245,7 +277,7 @@ function that uploads the light constants (`c27` and up, five registers a light)
 for a material whose `IsVertexLit()` is true, which the engine computes as bit 1 of `$flags2`. The
 stock lit shaders set that bit; ours never did, so our draws read whatever the last stock draw left
 in those registers, which changes with draw order (so with where you look). The next build sets
-the bit on lit materials (debugging variable `GMODSHADE_SKIP_VERTEX_LIT` turns it off). Re-test
+the bit on lit materials (console variable `gmodshade_skip_vertex_lit` turns it off). Re-test
 `test_lit_lights_only` (it should now depend on where the prop is, not on where you look, and
 brighten near lights), `test_lit_stock_scale` against `ref_stock_lit`, and `test_lit`.
 `c30` showed as bright green, slightly blue, and constant: that is a leftover value, not
@@ -259,18 +291,17 @@ brighten much beside a light (it has no local lights), and `test_lit_lights_only
 Next build: `test_lit` (level 1) now uses the same shaders as level 20 (ambient cube, up to two
 local lights, texture * lighting * scale); the scale comes from `c1` (set by the module on every
 draw, default 1.0) because the engine does not set `c30` for our draws and I could not find where the
-stock shaders set it. To find the scale the stock shader effectively uses, put
-`GMODSHADE_LIGHT_SCALE` (a number, e.g. `0.5`, `1`, `2`) in the environment before starting the
-game, set `gmodshade/test_lit` and `gmodshade/ref_stock_lit` on the same prop in the same spot and
-compare; the console lists the variable at start-up.
+stock shaders set it. To find the scale the stock shader effectively uses, set the console variable
+`gmodshade_light_scale` (a number, e.g. `0.5`, `1`, `2`), then set `gmodshade/test_lit` and `gmodshade/ref_stock_lit` on the same prop in the same spot and
+compare; the console lists the variable when it changes.
 
 Result (build 3ea4fad): `test_lit` is close in brightness to `ref_stock_lit` but a slightly
 different colour (ours warmer, the stock one greyer). Cause (likely): the stock lit shaders turn on
 sRGB read for the texture and sRGB write for the output in the snapshot state, which is why their
 pixel shader has no gamma step; multiplying a gamma-space texture by linear light keeps more of the
 light's hue. The next build does the same for levels 1 (`test_lit`), 20 and 22 (slots 27 and 28 of
-`IShaderShadow`, read from `shaderapidx9.dll`; debugging variable `GMODSHADE_SKIP_SRGB` turns it off).
-The light scale (default 1.0, `GMODSHADE_LIGHT_SCALE`) may need to be re-checked after this, since
+`IShaderShadow`, read from `shaderapidx9.dll`; console variable `gmodshade_skip_srgb` turns it off).
+The light scale (default 1.0, `gmodshade_light_scale`) may need to be re-checked after this, since
 the brightness changes too.
 
 Result (build 022f730): **confirmed**. `gmodshade/test_lit` and `gmodshade/ref_stock_lit` (`VertexLitGeneric`

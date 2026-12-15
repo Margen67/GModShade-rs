@@ -65,8 +65,10 @@ foreach ($item in $installs) {
     Write-Output "Installed $($item.To)"
 }
 
-# The addon folder belongs entirely to GModShade-rs, so it is replaced as a whole.
-$addonDest = Join-Path $gm 'addons\gmodshade'
+# The addon folder belongs entirely to GModShade-rs, so it is replaced as a whole. An older
+# 'addons\gmodshade' folder from earlier builds is not touched: remove it yourself when you no
+# longer need it.
+$addonDest = Join-Path $gm 'addons\gmodshade-rs'
 if (Test-Path -LiteralPath $addonDest) {
     Write-Output "Replacing $addonDest"
     Remove-Item -LiteralPath $addonDest -Recurse -Force

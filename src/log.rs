@@ -39,26 +39,9 @@ pub(crate) fn info(text: &str) {
     }
 }
 
-/// Logs every `GMODSHADE_*` debugging variable that is set in the environment, once, because
-/// each of them changes the default behaviour and a forgotten one invalidates a test.
+/// Reads the debugging switches (which logs any that differ from their defaults), so the state
+/// is on record from the first moment, because each of them changes the default behaviour and a
+/// forgotten one invalidates a test.
 pub(crate) fn report_debug_variables() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let mut set: Vec<String> = std::env::vars_os()
-            .filter_map(|(name, value)| {
-                let name = name.to_string_lossy().into_owned();
-                name.starts_with("GMODSHADE_")
-                    .then(|| format!("{name}={}", value.to_string_lossy()))
-            })
-            .collect();
-        set.sort();
-        if set.is_empty() {
-            info("debug variables: none set (all defaults)");
-        } else {
-            info(&format!(
-                "WARNING: debug variables changed from their defaults: {}",
-                set.join(", ")
-            ));
-        }
-    });
+    let _ = crate::runtime_settings::current();
 }

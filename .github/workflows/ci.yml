@@ -32,10 +32,10 @@ jobs:
           $out = "out/GModShade-rs-$sha"
           $gm = "$out/garrysmod"
           $built = "target/release"
-          New-Item -ItemType Directory -Force "$gm/bin/win64", "$gm/lua/bin", "$gm/addons/gmodshade" | Out-Null
+          New-Item -ItemType Directory -Force "$gm/bin/win64", "$gm/lua/bin", "$gm/addons/gmodshade-rs" | Out-Null
           Copy-Item "$built/gmodshade.dll" "$gm/bin/win64/game_shader_dx9.dll"
           Copy-Item "$built/gmodshade.dll" "$gm/lua/bin/gmcl_gmodshade_win64.dll"
-          Copy-Item -Recurse addon/* "$gm/addons/gmodshade/"
+          Copy-Item -Recurse addon/* "$gm/addons/gmodshade-rs/"
           Copy-Item LICENSE, .github/README.md $out
           7z a -mx9 -bb3 "out/GModShade-rs-$sha.7z" "./$out/*"
           Copy-Item "$built/gmodshade.pdb" "out/GModShade-rs-$sha.pdb"

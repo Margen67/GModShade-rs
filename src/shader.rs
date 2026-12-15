@@ -253,14 +253,6 @@ extern "C" fn get_num_params(_: *const Shader) -> c_int {
 /// The pixel shader register the lit shader reads its light scale from.
 const LIGHT_SCALE_REGISTER: c_int = 1;
 
-/// The light scale: 1.0 unless the debugging variable `GMODSHADE_LIGHT_SCALE` holds a number.
-fn light_scale() -> f32 {
-    std::env::var("GMODSHADE_LIGHT_SCALE")
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(1.0)
-}
-
 /// Index of `$flags2` in the base parameters.
 const FLAGS2_PARAM: usize = 2;
 
@@ -271,9 +263,9 @@ const FLAGS2_VERTEX_LIT: c_int = 1 << 1;
 
 /// Marks a lit material as vertex lit, as the stock lit shaders do in their own
 /// `OnInitShaderParams`, so that the engine uploads the local lights for its draws. The debugging
-/// variable `GMODSHADE_SKIP_VERTEX_LIT` turns this off.
+/// console variable `gmodshade_skip_vertex_lit` turns this off.
 extern "C" fn init_shader_params(_: *const Shader, params: Vars, _: *const c_char) {
-    if params.is_null() || std::env::var_os("GMODSHADE_SKIP_VERTEX_LIT").is_some() {
+    if params.is_null() || crate::runtime_settings::current().skip_vertex_lit {
         return;
     }
     // SAFETY: the engine passes the material's parameter array, which has `BASE_PARAMS.len()`
@@ -314,19 +306,16 @@ extern "C" fn init_shader_instance(
     crate::log::info("InitShaderInstance ran for a GModShade_Test material");
 }
 
-/// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the debugging
-/// variable `GMODSHADE_VERTEX_FORMAT` (hexadecimal, optional `0x`) overrides it, which lets the
+/// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the console
+/// variable `gmodshade_vertex_format` (hexadecimal, optional `0x`) overrides it, which lets the
 /// formats the engine accepts for models be tried without rebuilding.
-fn vertex_format_flags(lit: bool) -> c_int {
+fn vertex_format_flags(lit: bool, settings: &crate::settings::Settings) -> c_int {
     let default = if lit {
         DEFAULT_VERTEX_FORMAT | VERTEX_NORMAL
     } else {
         DEFAULT_VERTEX_FORMAT
     };
-    std::env::var("GMODSHADE_VERTEX_FORMAT")
-        .ok()
-        .and_then(|text| c_int::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok())
-        .unwrap_or(default)
+    settings.vertex_format.unwrap_or(default)
 }
 
 /// The material's `$gmodshade_lit` value: 0 off, 1 the full lit shader, 2 to 9 the debugging
@@ -445,6 +434,42 @@ unsafe fn log_material_vars(params: Vars) {
     ));
 }
 
+/// The vertex shader for a material level. `gmodshade_lit_vs_test` swaps a lit material's for
+/// the test shader, to find which stage the engine rejects.
+fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
+    if level == 0 || settings.lit_vs_test {
+        c"gmodshade_test_vs20"
+    } else if level >= 2 {
+        let chosen = usize::try_from(level - 2)
+            .ok()
+            .and_then(|stage| LIT_STAGE_SHADERS.get(stage))
+            .copied();
+        chosen.unwrap_or_else(|| {
+            crate::log::info(&format!(
+                "WARNING: $gmodshade_lit {level} is out of range, using the full shader"
+            ));
+            c"gmodshade_lit_vs20"
+        })
+    } else {
+        c"gmodshade_lit_vs20"
+    }
+}
+
+/// The pixel shader for a material level (`gmodshade_lit_ps_test` swaps in the test shader).
+fn pixel_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
+    if level != 0 && !settings.lit_ps_test {
+        // Levels 20 to 22 write the lighting to texture coordinate 1, which only their own pixel
+        // shaders read.
+        match level {
+            20 | 22 => c"gmodshade_lit_scaled_ps20",
+            21 => c"gmodshade_lit_scaleshow_ps20",
+            _ => c"gmodshade_lit_ps20",
+        }
+    } else {
+        c"gmodshade_test_ps20"
+    }
+}
+
 /// Draws with this project's own compiled shaders (`addon/shaders/fxc/gmodshade_test_*.vcs`,
 /// generated from `crate::shader_files`): the texture multiplied by a constant tint, opaque.
 ///
@@ -469,11 +494,12 @@ extern "C" fn draw_elements(
         other => other,
     };
     let lit = level != 0;
+    let settings = crate::runtime_settings::current();
     if !shadow.is_null() && SNAPSHOTS.fetch_add(1, Relaxed) < 4 {
         crate::log::info(&format!(
             "DrawElements: snapshot pass (modulation flags {modulation_flags:#x}, \
              vertex compression {vertex_compression:#x}, vertex format {:#x})",
-            vertex_format_flags(lit)
+            vertex_format_flags(lit, &settings)
         ));
     }
     if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
@@ -489,7 +515,7 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
-            if std::env::var_os("GMODSHADE_SKIP_RESET").is_none() {
+            if !settings.skip_reset {
                 crate::api::reset_state(shadow);
             }
             let flags = material_flags(params);
@@ -497,42 +523,21 @@ extern "C" fn draw_elements(
             crate::api::apply_blend_state(shadow, flags);
             crate::api::apply_alpha_test_state(shadow, flags, alpha_test_reference(params));
             crate::api::enable_texture(shadow, 0, true);
-            if matches!(level, 20 | 22) && std::env::var_os("GMODSHADE_SKIP_SRGB").is_none() {
+            if matches!(level, 20 | 22) && !settings.skip_srgb {
                 // The stock lit shaders have no gamma step: the texture is read as sRGB, the
                 // lighting is linear and the output is converted back. Levels 20 and 22 do the
                 // same, so their pixel shader is a plain product.
                 crate::api::enable_srgb(shadow, 0, true);
             }
-            crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
-            // `GMODSHADE_LIT_VS_TEST` / `GMODSHADE_LIT_PS_TEST` swap that stage of a lit
-            // material for the test shader, to find which stage the engine rejects.
-            let vertex = if !lit || std::env::var_os("GMODSHADE_LIT_VS_TEST").is_some() {
-                c"gmodshade_test_vs20"
-            } else if level >= 2 {
-                let chosen = usize::try_from(level - 2)
-                    .ok()
-                    .and_then(|stage| LIT_STAGE_SHADERS.get(stage))
-                    .copied();
-                chosen.unwrap_or_else(|| {
-                    crate::log::info(&format!(
-                        "WARNING: $gmodshade_lit {level} is out of range, using the full shader"
-                    ));
-                    c"gmodshade_lit_vs20"
-                })
-            } else {
-                c"gmodshade_lit_vs20"
-            };
-            let pixel = if lit && std::env::var_os("GMODSHADE_LIT_PS_TEST").is_none() {
-                // Levels 20 to 22 write the lighting to texture coordinate 1, which only
-                // their own pixel shaders read.
-                match level {
-                    20 | 22 => c"gmodshade_lit_scaled_ps20",
-                    21 => c"gmodshade_lit_scaleshow_ps20",
-                    _ => c"gmodshade_lit_ps20",
-                }
-            } else {
-                c"gmodshade_test_ps20"
-            };
+            crate::api::vertex_format(
+                shadow,
+                vertex_format_flags(lit, &settings),
+                1,
+                std::ptr::null(),
+                0,
+            );
+            let vertex = vertex_shader_name(level, &settings);
+            let pixel = pixel_shader_name(level, &settings);
             crate::api::set_vertex_shader(shadow, vertex, 0);
             crate::api::set_pixel_shader(shadow, pixel, 0);
             crate::api::take_snapshot();
@@ -545,8 +550,8 @@ extern "C" fn draw_elements(
             crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
             if lit && matches!(level, 20 | 22) {
                 // The lit pixel shader's light scale, in c1 (which the stock lit shaders set on
-                // every draw themselves, unlike c30). `GMODSHADE_LIGHT_SCALE` overrides it.
-                let scale = light_scale();
+                // every draw themselves, unlike c30). The console variable `gmodshade_light_scale` sets it.
+                let scale = settings.light_scale;
                 crate::api::set_pixel_shader_constant(api, LIGHT_SCALE_REGISTER, &[scale; 4]);
             }
             crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
@@ -559,7 +564,7 @@ extern "C" fn draw_elements(
                     ));
                 }
             }
-            if lit && std::env::var_os("GMODSHADE_SKIP_AMBIENT_CUBE").is_none() {
+            if lit && !settings.skip_ambient_cube {
                 crate::api::commit_ambient_cube(api);
             }
             // Levels 20 and 22 carry one vertex shader per light count; the others have one.
