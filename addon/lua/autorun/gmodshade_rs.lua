@@ -118,17 +118,15 @@ if CLIENT then
                 cam.IgnoreZ(true)
                 cam.Start3D2D(Vector(origin.x, origin.y, height:GetFloat()), angle, 0.1)
                 surface.SetFont("gmodshade_test_label")
-                local width = surface.GetTextSize(name)
-                if vertical:GetBool() then
-                    draw.NoTexture()
-                    surface.SetTextColor(255, 255, 255, 255)
-                    surface.SetTextPos(0, 0)
-                    surface.DrawText(name)
-                else
-                    surface.SetTextColor(255, 255, 255, 255)
-                    surface.SetTextPos(-width / 2, 0)
-                    surface.DrawText(name)
-                end
+                local width, text_height = surface.GetTextSize(name)
+                local x = vertical:GetBool() and 0 or -width / 2
+                -- Opaque black behind the text, with a small margin.
+                draw.NoTexture()
+                surface.SetDrawColor(0, 0, 0, 255)
+                surface.DrawRect(x - 4, -2, width + 8, text_height + 4)
+                surface.SetTextColor(255, 255, 255, 255)
+                surface.SetTextPos(x, 0)
+                surface.DrawText(name)
                 cam.End3D2D()
                 cam.IgnoreZ(false)
             end
