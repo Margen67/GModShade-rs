@@ -12,8 +12,10 @@ pub const SIZE: usize = 128;
 
 /// `IMAGE_FORMAT_BGRA8888`.
 const FORMAT_BGRA8888: u32 = 12;
-/// `TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_NOLOD`: one level only, so the alpha edge stays sharp.
-const FLAGS: u32 = 0x100 | 0x200;
+/// `TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_NOLOD | TEXTUREFLAGS_EIGHTBITALPHA`: one level only, so the
+/// alpha edge stays sharp, and the flag that tells the engine the alpha channel is used (without
+/// it the D3D9 material system may drop the alpha when it loads the texture).
+const FLAGS: u32 = 0x100 | 0x200 | 0x2000;
 /// The VTF 7.2 header size, in bytes.
 const HEADER_SIZE: usize = 80;
 /// Where `file_name` is installed in the addon, relative to `materials/`.
