@@ -308,7 +308,7 @@ Result (build 022f730): **confirmed**. `gmodshade/test_lit` and `gmodshade/ref_s
 with the same texture) photographed at the same angle and position show no visible difference in a
 difference-mode comparison. See `docs/reverse-engineering/shader-registration.md` for what it took.
 
-### `$alphatest` (new, untested in game)
+### `$alphatest` (confirmed in game)
 
 `$alphatest` is bit 8 of `$flags`; the engine's own stock helper switches the shadow-state alpha
 test on from that bit and, when `$alphatestreference` is above zero, sets the function to
