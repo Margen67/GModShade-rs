@@ -145,7 +145,7 @@ non-null, calls RVA 0x7670 before the shader's own `OnDrawElements`. That routin
 blending off, ...), then applies state from the material's `$flags` var (bit tests found: 15 ->
 slots 3(0) and 2(0); 16 -> slots 4(1) and 2(0); 13 -> slot 20(0); 10; 28 -> slot 19(2, ...);
 29 -> slot 48(1); names of both flags and slots not established). Confirmed in game (4e845fb, props and
-brushes): with the reset the surface is opaque, with `gmodshader_skip_reset 1` it is see-through
+brushes): with the reset the surface is opaque, with `gmodshaders_skip_reset 1` it is see-through
 again. A shader that does not do
 this inherits the previous snapshot's state, which explains the random transparent/opaque and
 brightness behaviour seen with the borrowed shader. GModShade-rs now calls slot 0 first; the

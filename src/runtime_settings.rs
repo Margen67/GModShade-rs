@@ -40,6 +40,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         vertex_format: None,
         lit_vs_test: false,
         lit_ps_test: false,
+        debug_materials: false,
     },
     path: None,
     located: false,

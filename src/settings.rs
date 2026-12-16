@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Margen67
 //! The debugging switches, as console variables.
 //!
-//! The console variables are created by the addon's Lua (`gmodshader_<name>`, see
+//! The console variables are created by the addon's Lua (`gmodshaders_<name>`, see
 //! `addon/lua/autorun/gmodshade_rs.lua`), which writes their values to a small text file in the
 //! game's `data` folder whenever one changes. The module reads that file (see
 //! [`crate::runtime_settings`]). Reaching the engine's own console variable system from here would
@@ -20,22 +20,25 @@ pub const FILE_NAME: &str = "gmodshade-rs_settings.txt";
 /// Every switch; the defaults are the behaviour without any debugging aid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
-    /// Multiplier on the lighting in the lit pixel shader (`gmodshader_light_scale`).
+    /// Multiplier on the lighting in the lit pixel shader (`gmodshaders_light_scale`).
     pub light_scale: f32,
-    /// Do not turn on sRGB read and write for the lit shaders (`gmodshader_skip_srgb`).
+    /// Do not turn on sRGB read and write for the lit shaders (`gmodshaders_skip_srgb`).
     pub skip_srgb: bool,
-    /// Do not mark lit materials as vertex lit (`gmodshader_skip_vertex_lit`).
+    /// Do not mark lit materials as vertex lit (`gmodshaders_skip_vertex_lit`).
     pub skip_vertex_lit: bool,
-    /// Do not commit the ambient cube (`gmodshader_skip_ambient_cube`).
+    /// Do not commit the ambient cube (`gmodshaders_skip_ambient_cube`).
     pub skip_ambient_cube: bool,
-    /// Do not reset the snapshot state first (`gmodshader_skip_reset`).
+    /// Do not reset the snapshot state first (`gmodshaders_skip_reset`).
     pub skip_reset: bool,
-    /// Override of the vertex format flags (`gmodshader_vertex_format`, hexadecimal).
+    /// Override of the vertex format flags (`gmodshaders_vertex_format`, hexadecimal).
     pub vertex_format: Option<i32>,
-    /// Use the test vertex shader for lit materials (`gmodshader_lit_vs_test`).
+    /// Use the test vertex shader for lit materials (`gmodshaders_lit_vs_test`).
     pub lit_vs_test: bool,
-    /// Use the test pixel shader for lit materials (`gmodshader_lit_ps_test`).
+    /// Use the test pixel shader for lit materials (`gmodshaders_lit_ps_test`).
     pub lit_ps_test: bool,
+    /// Enable the lighting debugging materials, `$gmodshade_lit` 2 to 19, 21 and 22
+    /// (`gmodshaders_debug_materials`).
+    pub debug_materials: bool,
 }
 
 impl Default for Settings {
@@ -49,6 +52,7 @@ impl Default for Settings {
             vertex_format: None,
             lit_vs_test: false,
             lit_ps_test: false,
+            debug_materials: false,
         }
     }
 }
@@ -86,6 +90,7 @@ impl Settings {
                 }
                 "lit_vs_test" => settings.lit_vs_test = flag(value),
                 "lit_ps_test" => settings.lit_ps_test = flag(value),
+                "debug_materials" => settings.debug_materials = flag(value),
                 _ => {}
             }
         }
@@ -116,6 +121,11 @@ impl Settings {
             ("skip_reset", self.skip_reset, default.skip_reset),
             ("lit_vs_test", self.lit_vs_test, default.lit_vs_test),
             ("lit_ps_test", self.lit_ps_test, default.lit_ps_test),
+            (
+                "debug_materials",
+                self.debug_materials,
+                default.debug_materials,
+            ),
         ] {
             if value != default {
                 out.push(format!("{name}={}", u8::from(value)));
@@ -125,6 +135,19 @@ impl Settings {
             out.push(format!("vertex_format={format:#x}"));
         }
         out
+    }
+}
+
+/// The lighting level a material is drawn with.
+///
+/// `$gmodshade_lit` 1 is the stock-structure lit shader (level 20), and the debugging ladder (2 to 19, 21, 22) falls back to it unless
+/// `gmodshaders_debug_materials` is on.
+#[must_use]
+pub const fn effective_level(raw: i32, debug_materials: bool) -> i32 {
+    match raw {
+        1 => 20,
+        2..=19 | 21 | 22 if !debug_materials => 20,
+        other => other,
     }
 }
 
@@ -153,7 +176,7 @@ mod tests {
 
     #[test]
     fn every_switch_is_read() {
-        let text = "light_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
+        let text = "debug_materials=1\nlight_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
                     skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\n";
         let settings = Settings::parse(text);
         assert_eq!(
@@ -167,6 +190,7 @@ mod tests {
                 vertex_format: Some(0x403),
                 lit_vs_test: true,
                 lit_ps_test: true,
+                debug_materials: true,
             }
         );
         assert_eq!(
@@ -178,9 +202,24 @@ mod tests {
                 "skip_ambient_cube=1",
                 "lit_vs_test=1",
                 "lit_ps_test=1",
+                "debug_materials=1",
                 "vertex_format=0x403"
             ]
         );
+    }
+
+    #[test]
+    fn the_debugging_ladder_needs_its_variable() {
+        for raw in [0, 20] {
+            assert_eq!(effective_level(raw, false), raw);
+            assert_eq!(effective_level(raw, true), raw);
+        }
+        assert_eq!(effective_level(1, false), 20);
+        assert_eq!(effective_level(1, true), 20);
+        for raw in (2..=19).chain([21, 22]) {
+            assert_eq!(effective_level(raw, false), 20);
+            assert_eq!(effective_level(raw, true), raw);
+        }
     }
 
     #[test]

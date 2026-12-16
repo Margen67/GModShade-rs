@@ -22,14 +22,15 @@ end
 -- Server: teleport and spawn
 ----------------------------------------------------------------------------------------------
 if SERVER then
-    local model = CreateConVar("gmodshader_test_model", "models/hunter/blocks/cube05x05x05.mdl",
+    local model = CreateConVar("gmodshaders_test_model", "models/hunter/blocks/cube05x05x05.mdl",
         FCVAR_ARCHIVE, "Model of the cubes gmodshaders_test spawns")
 
-    local function materialNames()
+    -- The lighting debugging ladder (test_lit_*) is only used with gmodshaders_debug_materials 1.
+    local function materialNames(debug)
         local seen, names = {}, {}
         for _, file_name in ipairs(file.Find("materials/gmodshade/*.vmt", "GAME")) do
             local name = string.StripExtension(file_name):lower()
-            if not seen[name] then
+            if not seen[name] and (debug or not string.StartWith(name, "test_lit_")) then
                 seen[name] = true
                 names[#names + 1] = name
             end
@@ -47,6 +48,7 @@ if SERVER then
     end
 
     net.Receive("gmodshade_test", function(_, ply)
+        local debug = net.ReadBool()
         if game.GetMap() ~= MAP then
             ply:PrintMessage(HUD_PRINTCONSOLE, "gmodshaders_test only works on " .. MAP .. ".")
             return
@@ -61,7 +63,7 @@ if SERVER then
         ply:SetEyeAngles(PLAYER_ANGLE)
         ply:SetLocalVelocity(Vector(0, 0, 0))
 
-        local names = materialNames()
+        local names = materialNames(debug)
         local step = #names > 1 and (LAST_X - FIRST_X) / (#names - 1) or 0
         for index, name in ipairs(names) do
             local ent = ents.Create("prop_physics")
@@ -93,6 +95,7 @@ if CLIENT then
             return
         end
         net.Start("gmodshade_test")
+        net.WriteBool(GetConVar("gmodshaders_debug_materials"):GetBool())
         net.SendToServer()
     end, nil, "Teleports to the GModShade-rs test spot and spawns a cube for each gmodshade material (gm_construct only)")
 
@@ -101,9 +104,9 @@ if CLIENT then
         font = "Courier New", size = 32, weight = 400, antialias = false,
     })
 
-    local vertical = CreateClientConVar("gmodshader_test_text_vertical", "1", true, false,
+    local vertical = CreateClientConVar("gmodshaders_test_text_vertical", "1", true, false,
         "1: labels read top to bottom (they would overlap side by side), 0: horizontal")
-    local height = CreateClientConVar("gmodshader_test_text_height", tostring(TEXT_Z), true, false,
+    local height = CreateClientConVar("gmodshaders_test_text_height", tostring(TEXT_Z), true, false,
         "Height of the top of the labels gmodshaders_test draws")
 
     hook.Add("PostDrawTranslucentRenderables", "gmodshade_test_labels", function(depth, skybox)
@@ -138,21 +141,23 @@ if CLIENT then
     -- Debugging variables. The native module reads garrysmod/data/gmodshade-rs_settings.txt,
     -- which is rewritten whenever one of these changes. All defaults means "no debugging aid".
     local settings = {
-        light_scale = CreateClientConVar("gmodshader_light_scale", "1", true, false,
+        light_scale = CreateClientConVar("gmodshaders_light_scale", "1", true, false,
             "Multiplier on the lit shader's lighting"),
-        skip_srgb = CreateClientConVar("gmodshader_skip_srgb", "0", true, false,
+        skip_srgb = CreateClientConVar("gmodshaders_skip_srgb", "0", true, false,
             "1: no sRGB read/write on lit materials (reload materials)"),
-        skip_vertex_lit = CreateClientConVar("gmodshader_skip_vertex_lit", "0", true, false,
+        skip_vertex_lit = CreateClientConVar("gmodshaders_skip_vertex_lit", "0", true, false,
             "1: do not mark lit materials vertex lit (reload materials)"),
-        skip_ambient_cube = CreateClientConVar("gmodshader_skip_ambient_cube", "0", true, false,
+        skip_ambient_cube = CreateClientConVar("gmodshaders_skip_ambient_cube", "0", true, false,
             "1: do not upload the ambient cube"),
-        skip_reset = CreateClientConVar("gmodshader_skip_reset", "0", true, false,
+        skip_reset = CreateClientConVar("gmodshaders_skip_reset", "0", true, false,
             "1: do not reset the snapshot state first (reload materials)"),
-        vertex_format = CreateClientConVar("gmodshader_vertex_format", "", true, false,
+        vertex_format = CreateClientConVar("gmodshaders_vertex_format", "", true, false,
             "Hexadecimal vertex format override, empty for none (reload materials)"),
-        lit_vs_test = CreateClientConVar("gmodshader_lit_vs_test", "0", true, false,
+        lit_vs_test = CreateClientConVar("gmodshaders_lit_vs_test", "0", true, false,
             "1: lit materials use the test vertex shader (reload materials)"),
-        lit_ps_test = CreateClientConVar("gmodshader_lit_ps_test", "0", true, false,
+        debug_materials = CreateClientConVar("gmodshaders_debug_materials", "0", true, false,
+            "1: enable the lighting debugging materials (test_lit_*, reload materials)"),
+        lit_ps_test = CreateClientConVar("gmodshaders_lit_ps_test", "0", true, false,
             "1: lit materials use the test pixel shader (reload materials)"),
     }
 
@@ -174,7 +179,7 @@ if CLIENT then
     end
 
     for name in pairs(settings) do
-        cvars.AddChangeCallback("gmodshader_" .. name, changed, "gmodshade_rs")
+        cvars.AddChangeCallback("gmodshaders_" .. name, changed, "gmodshade_rs")
     end
     write()
 end
