@@ -263,7 +263,7 @@ const FLAGS2_VERTEX_LIT: c_int = 1 << 1;
 
 /// Marks a lit material as vertex lit, as the stock lit shaders do in their own
 /// `OnInitShaderParams`, so that the engine uploads the local lights for its draws. The debugging
-/// console variable `gmodshade_skip_vertex_lit` turns this off.
+/// console variable `gmodshader_skip_vertex_lit` turns this off.
 extern "C" fn init_shader_params(_: *const Shader, params: Vars, _: *const c_char) {
     if params.is_null() || crate::runtime_settings::current().skip_vertex_lit {
         return;
@@ -307,7 +307,7 @@ extern "C" fn init_shader_instance(
 }
 
 /// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the console
-/// variable `gmodshade_vertex_format` (hexadecimal, optional `0x`) overrides it, which lets the
+/// variable `gmodshader_vertex_format` (hexadecimal, optional `0x`) overrides it, which lets the
 /// formats the engine accepts for models be tried without rebuilding.
 fn vertex_format_flags(lit: bool, settings: &crate::settings::Settings) -> c_int {
     let default = if lit {
@@ -434,7 +434,7 @@ unsafe fn log_material_vars(params: Vars) {
     ));
 }
 
-/// The vertex shader for a material level. `gmodshade_lit_vs_test` swaps a lit material's for
+/// The vertex shader for a material level. `gmodshader_lit_vs_test` swaps a lit material's for
 /// the test shader, to find which stage the engine rejects.
 fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
     if level == 0 || settings.lit_vs_test {
@@ -455,7 +455,7 @@ fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'s
     }
 }
 
-/// The pixel shader for a material level (`gmodshade_lit_ps_test` swaps in the test shader).
+/// The pixel shader for a material level (`gmodshader_lit_ps_test` swaps in the test shader).
 fn pixel_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
     if level != 0 && !settings.lit_ps_test {
         // Levels 20 to 22 write the lighting to texture coordinate 1, which only their own pixel
@@ -550,7 +550,7 @@ extern "C" fn draw_elements(
             crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
             if lit && matches!(level, 20 | 22) {
                 // The lit pixel shader's light scale, in c1 (which the stock lit shaders set on
-                // every draw themselves, unlike c30). The console variable `gmodshade_light_scale` sets it.
+                // every draw themselves, unlike c30). The console variable `gmodshader_light_scale` sets it.
                 let scale = settings.light_scale;
                 crate::api::set_pixel_shader_constant(api, LIGHT_SCALE_REGISTER, &[scale; 4]);
             }

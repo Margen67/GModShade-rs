@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Margen67
 //! The debugging switches, as console variables.
 //!
-//! The console variables are created by the addon's Lua (`gmodshade_<name>`, see
+//! The console variables are created by the addon's Lua (`gmodshader_<name>`, see
 //! `addon/lua/autorun/gmodshade_rs.lua`), which writes their values to a small text file in the
 //! game's `data` folder whenever one changes. The module reads that file (see
 //! [`crate::runtime_settings`]). Reaching the engine's own console variable system from here would
@@ -20,21 +20,21 @@ pub const FILE_NAME: &str = "gmodshade-rs_settings.txt";
 /// Every switch; the defaults are the behaviour without any debugging aid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
-    /// Multiplier on the lighting in the lit pixel shader (`gmodshade_light_scale`).
+    /// Multiplier on the lighting in the lit pixel shader (`gmodshader_light_scale`).
     pub light_scale: f32,
-    /// Do not turn on sRGB read and write for the lit shaders (`gmodshade_skip_srgb`).
+    /// Do not turn on sRGB read and write for the lit shaders (`gmodshader_skip_srgb`).
     pub skip_srgb: bool,
-    /// Do not mark lit materials as vertex lit (`gmodshade_skip_vertex_lit`).
+    /// Do not mark lit materials as vertex lit (`gmodshader_skip_vertex_lit`).
     pub skip_vertex_lit: bool,
-    /// Do not commit the ambient cube (`gmodshade_skip_ambient_cube`).
+    /// Do not commit the ambient cube (`gmodshader_skip_ambient_cube`).
     pub skip_ambient_cube: bool,
-    /// Do not reset the snapshot state first (`gmodshade_skip_reset`).
+    /// Do not reset the snapshot state first (`gmodshader_skip_reset`).
     pub skip_reset: bool,
-    /// Override of the vertex format flags (`gmodshade_vertex_format`, hexadecimal).
+    /// Override of the vertex format flags (`gmodshader_vertex_format`, hexadecimal).
     pub vertex_format: Option<i32>,
-    /// Use the test vertex shader for lit materials (`gmodshade_lit_vs_test`).
+    /// Use the test vertex shader for lit materials (`gmodshader_lit_vs_test`).
     pub lit_vs_test: bool,
-    /// Use the test pixel shader for lit materials (`gmodshade_lit_ps_test`).
+    /// Use the test pixel shader for lit materials (`gmodshader_lit_ps_test`).
     pub lit_ps_test: bool,
 }
 
