@@ -40,6 +40,20 @@ const SHADOW_RESET: usize = 0;
 /// stock `g_bloom` draw function calls slot 31 with a register index, a pointer to floats, 1 and
 /// a zero byte (name inferred from that).
 const API_SET_PIXEL_SHADER_CONSTANT: usize = 31;
+/// `IShaderDynamicAPI::SetVertexShaderConstant(register, values, count, force)`: as slot 31 but
+/// for vertex shader registers. Evidence: the stock flashlight code calls slot 30 with a register
+/// index, a pointer and a count, and the ambient cube commit routine uploads registers 21 to 26
+/// through it.
+const API_SET_VERTEX_SHADER_CONSTANT: usize = 30;
+/// `IShaderDynamicAPI::InFlashlightMode()`. Evidence: the stock shaders' modulation flags routine
+/// (RVA 0x6daa0) sets the flashlight bit from this call's result when it is not snapshotting;
+/// slot 50 forwards to the material system's own getter. Name inferred from that use.
+const API_IN_FLASHLIGHT_MODE: usize = 50;
+/// `IShaderDynamicAPI::GetFlashlightStateEx(VMatrix &worldToTexture, ITexture **depthTexture)`,
+/// returning a pointer to the flashlight state. Evidence: the stock routine at RVA 0x26a98 calls
+/// slot 77 with a matrix out parameter and a pointer out parameter, and copies 0x98 bytes from
+/// the returned pointer. Name inferred.
+const API_GET_FLASHLIGHT_STATE: usize = 77;
 /// `IShaderDynamicAPI::SetVertexShaderIndex(i)`. Inferred: the only dynamic-state call that
 /// every stock shader makes (slot 40); shaders with a second index also call slot 41.
 const API_SET_VERTEX_SHADER_INDEX: usize = 40;
@@ -212,6 +226,18 @@ pub(crate) unsafe fn apply_blend_state(shadow: *const c_void, flags: c_int) {
     }
 }
 
+/// Makes the calls [`crate::flag_state::flashlight_calls`] chose for the flashlight pass.
+///
+/// # Safety
+///
+/// As [`apply_flag_state`].
+pub(crate) unsafe fn apply_flashlight_state(shadow: *const c_void) {
+    // SAFETY: forwarded contract.
+    unsafe {
+        apply_calls(shadow, &crate::flag_state::flashlight_calls());
+    }
+}
+
 /// Makes the alpha test calls [`crate::flag_state::alpha_test_calls_for`] chose.
 ///
 /// # Safety
@@ -295,6 +321,70 @@ pub(crate) unsafe fn set_pixel_shader_constant(
     unsafe {
         function(api, register, value.as_ptr(), 1, false);
     }
+}
+
+/// `IShaderDynamicAPI::SetVertexShaderConstant` for `count` four-float registers.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass, and `values` must hold
+/// `4 * count` floats.
+pub(crate) unsafe fn set_vertex_shader_constants(
+    api: *const c_void,
+    register: c_int,
+    values: &[f32],
+    count: c_int,
+) {
+    debug_assert!(values.len() >= usize::try_from(count).unwrap_or(0) * 4);
+    // SAFETY: the slot has this signature (see the constant's evidence).
+    let function: unsafe extern "C" fn(*const c_void, c_int, *const f32, c_int, bool) =
+        unsafe { method(api, API_SET_VERTEX_SHADER_CONSTANT) };
+    // SAFETY: `values` holds `count` registers (caller); the engine copies them.
+    unsafe {
+        function(api, register, values.as_ptr(), count, false);
+    }
+}
+
+/// Whether the engine is drawing the flashlight pass (`IShaderDynamicAPI::InFlashlightMode`).
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`.
+pub(crate) unsafe fn in_flashlight_mode(api: *const c_void) -> bool {
+    // SAFETY: the slot has this signature (see the constant's evidence).
+    let function: unsafe extern "C" fn(*const c_void) -> bool =
+        unsafe { method(api, API_IN_FLASHLIGHT_MODE) };
+    // SAFETY: forwarded contract.
+    unsafe { function(api) }
+}
+
+/// The flashlight state and its world-to-texture matrix (16 floats, rows as vertex shader
+/// registers), or `None` when the engine returns nothing sensible.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass.
+pub(crate) unsafe fn flashlight_state(
+    api: *const c_void,
+) -> Option<(crate::flashlight::Flashlight, [f32; 16])> {
+    let mut matrix = [0.0_f32; 16];
+    let mut depth_texture: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the slot has this signature (see the constant's evidence).
+    let function: unsafe extern "C" fn(*const c_void, *mut f32, *mut *mut c_void) -> *const u8 =
+        unsafe { method(api, API_GET_FLASHLIGHT_STATE) };
+    // SAFETY: the out parameters are valid for the engine to write (a `VMatrix` is 16 floats).
+    let state = unsafe { function(api, matrix.as_mut_ptr(), &raw mut depth_texture) };
+    if state.is_null() {
+        return None;
+    }
+    // SAFETY: the engine returns a reference to its `FlashlightState_t`, which is
+    // `STATE_SIZE` bytes (the stock shaders copy that many).
+    let bytes = unsafe { std::slice::from_raw_parts(state, crate::flashlight::STATE_SIZE) };
+    let light = crate::flashlight::Flashlight::parse(bytes)?;
+    matrix
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some((light, matrix))
 }
 
 /// `IShaderShadow::SetVertexShader`.
@@ -402,12 +492,14 @@ pub(crate) unsafe fn take_snapshot() {
     }
 }
 
-/// `IShaderSystem::DrawSnapshot(true)`: issues the draw call for the current mesh.
+/// `IShaderSystem::DrawSnapshot(draw)`: issues the draw call for the current mesh, or with
+/// `draw` false only finishes the pass without drawing (what the stock shaders do for a
+/// material that has nothing to draw in this pass).
 ///
 /// # Safety
 ///
 /// Must be called from `DrawElements` in the dynamic pass.
-pub(crate) unsafe fn draw_snapshot() {
+pub(crate) unsafe fn draw_snapshot(draw: bool) {
     let system = SHADER_SYSTEM.load(Ordering::Acquire);
     if system.is_null() {
         return;
@@ -416,7 +508,7 @@ pub(crate) unsafe fn draw_snapshot() {
     let function: DrawSnapshotFn = unsafe { method(system, SYSTEM_DRAW_SNAPSHOT) };
     // SAFETY: as above.
     unsafe {
-        function(system, true);
+        function(system, draw);
     }
 }
 
@@ -461,6 +553,22 @@ pub(crate) unsafe fn bind_texture(
     let get_texture: GetTextureFn = unsafe { method(texture_var, VAR_GET_TEXTURE) };
     // SAFETY: `texture_var` is a live material variable.
     let texture = unsafe { get_texture(texture_var) };
+    // SAFETY: forwarded contract; `texture` is what the variable holds.
+    unsafe {
+        bind_texture_object(sampler, texture, frame);
+    }
+}
+
+/// Binds an `ITexture` the engine handed us (the flashlight's spotlight texture) to `sampler`.
+///
+/// # Safety
+///
+/// `texture` must be a live `ITexture *` (or null), in the dynamic pass.
+pub(crate) unsafe fn bind_texture_object(sampler: c_int, texture: *const c_void, frame: c_int) {
+    let system = SHADER_SYSTEM.load(Ordering::Acquire);
+    if system.is_null() {
+        return;
+    }
     // SAFETY: `system` is the engine's shader system, whose slot has this signature.
     let bind: BindTextureFn = unsafe { method(system, SYSTEM_BIND_TEXTURE) };
     // SAFETY: as above.

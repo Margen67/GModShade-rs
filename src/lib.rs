@@ -16,6 +16,7 @@
 
 pub mod engine;
 pub mod flag_state;
+pub mod flashlight;
 pub mod settings;
 pub mod shader_files;
 pub mod texture_files;

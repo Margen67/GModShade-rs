@@ -156,9 +156,38 @@ pub fn blend_calls_for(flags: i32) -> Vec<StateCall> {
     ]
 }
 
+/// `IShaderShadow::DepthFunc` selector for "equal" (selector 2 maps to `D3DCMP_EQUAL`, read from
+/// the jump table of the slot-1 routine in `shaderapidx9.dll`).
+const DEPTH_FUNC_EQUAL: i32 = 2;
+
+/// The state of a flashlight pass: add the light onto what the first pass drew at exactly the
+/// same depth, without writing depth.
+#[must_use]
+pub fn flashlight_calls() -> Vec<StateCall> {
+    vec![
+        StateCall::Bool(SLOT_DEPTH_WRITES, false),
+        StateCall::Int(SLOT_DEPTH_FUNC, DEPTH_FUNC_EQUAL),
+        StateCall::Bool(SLOT_BLENDING, true),
+        StateCall::IntPair(SLOT_BLEND_FUNC, BLEND_ONE, BLEND_ONE),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flashlight_pass_adds_at_equal_depth() {
+        assert_eq!(
+            flashlight_calls(),
+            [
+                StateCall::Bool(2, false),
+                StateCall::Int(1, 2),
+                StateCall::Bool(15, true),
+                StateCall::IntPair(16, BLEND_ONE, BLEND_ONE),
+            ]
+        );
+    }
 
     #[test]
     fn no_flags_means_no_calls() {

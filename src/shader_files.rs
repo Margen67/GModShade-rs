@@ -56,6 +56,10 @@ pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
 pub const LIT_SCALED_PIXEL_SHADER: &str = "gmodshade_lit_scaled_ps20";
 /// Name of the diagnostic pixel shader that shows `c30.xyz / 2` as the colour.
 pub const LIT_SCALE_SHOW_PIXEL_SHADER: &str = "gmodshade_lit_scaleshow_ps20";
+/// Name of the flashlight pass vertex shader.
+pub const FLASHLIGHT_VERTEX_SHADER: &str = "gmodshade_flash_vs20";
+/// Name of the flashlight pass pixel shader.
+pub const FLASHLIGHT_PIXEL_SHADER: &str = "gmodshade_flash_ps20";
 
 /// Small encoder for the public D3D9 shader-token format, so the lit shaders read as assembly.
 mod asm {
@@ -89,10 +93,16 @@ mod asm {
     pub(super) const ADD: u32 = 2;
     pub(super) const MAD: u32 = 4;
     pub(super) const MUL: u32 = 5;
+    pub(super) const RCP: u32 = 6;
+    pub(super) const RSQ: u32 = 7;
     pub(super) const DP3: u32 = 8;
+    pub(super) const DP4: u32 = 9;
+    pub(super) const MAX: u32 = 0x0B;
     pub(super) const SLT: u32 = 0x0C;
     pub(super) const ABS: u32 = 0x23;
     pub(super) const NRM: u32 = 0x24;
+    pub(super) const TEXLD: u32 = 0x42;
+    pub(super) const CMP: u32 = 0x58;
     pub(super) const DEF: u32 = 0x51;
     pub(super) const TEMP: u32 = 0;
     pub(super) const INPUT: u32 = 1;
@@ -833,6 +843,220 @@ const TEST_PIXEL_TOKENS: [u32; 19] = [
     0x0000_FFFF,
 ];
 
+/// First vertex shader constant of the flashlight pass.
+///
+/// The light's position (`xyz`) comes first, then the four rows of the world-to-texture matrix. The stock flashlight vertex shaders use the same
+/// registers (48 and 49 to 52, read from their constant tables).
+pub const FLASHLIGHT_VERTEX_CONSTANT: u32 = 48;
+/// Pixel shader constant of the flashlight's attenuation: constant, linear and quadratic terms
+/// and the far plane, as the stock flashlight pixel shaders read it (`g_FlashlightAttenuation`).
+pub const FLASHLIGHT_ATTENUATION_CONSTANT: u32 = 13;
+/// Pixel shader constant of the flashlight's colour (`cFlashlightColor` in the stock shaders).
+pub const FLASHLIGHT_COLOR_CONSTANT: u32 = 28;
+
+/// `vs_2_0` of the flashlight pass: position and texcoord 0 as the lit shader, the world-space
+/// normal in texcoord 2, the vector from the vertex to the light in texcoord 3 and the
+/// projective texture coordinates (world position times the world-to-texture matrix) in
+/// texcoord 1.
+fn flashlight_vertex_tokens() -> Vec<u32> {
+    use asm::{ADD, CONST, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, neg, op, src, src_c};
+    let mut t = vertex_prologue();
+    push_decode_normal(&mut t);
+    push_world_normal(&mut t, false);
+    t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 2, 7), src(TEMP, 0)]);
+    // r7 = world position (model matrix rows c58..c60 applied to v0, w = 1)
+    for row in 0..3 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEMP, 7, 1 << row),
+            src(INPUT, 0),
+            src(CONST, MODEL_MATRIX + row),
+        ]);
+    }
+    t.extend([op(MOV, 2), dst(TEMP, 7, 8), src_c(CONST, 0, 1)]);
+    // oT3.xyz = light position - world position
+    t.extend([
+        op(ADD, 3),
+        dst(TEXCOORD_OUT, 3, 7),
+        src(CONST, FLASHLIGHT_VERTEX_CONSTANT),
+        neg(src(TEMP, 7)),
+    ]);
+    // oT1 = r7 * world-to-texture
+    for row in 0..4 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEXCOORD_OUT, 1, 1 << row),
+            src(TEMP, 7),
+            src(CONST, FLASHLIGHT_VERTEX_CONSTANT + 1 + row),
+        ]);
+    }
+    t.push(0x0000_FFFF);
+    t
+}
+
+/// `ps_2_0` of the flashlight pass: `texture * tint * (cookie * colour * N.L * attenuation)`,
+/// with the cookie sampled projectively and the contribution cut off behind the projector and
+/// beyond the far plane. The alpha is the texture's times the tint's, for alpha testing.
+fn flashlight_pixel_tokens() -> Vec<u32> {
+    use asm::{CONST, DEF, DP3, MAX, NRM, TEMP, TEXLD, TEXTURE, dst, op, src, src_c};
+    // Sampler 0 is the flashlight cookie, sampler 1 the base texture.
+    let sampler = |n: u32| 0xA00F_0800 | n;
+    let sampler_source = |n: u32| 0xA0E4_0800 | n;
+    let mut t = vec![
+        0xFFFF_0200,
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 0, 3),
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 1, 0xF),
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 2, 7),
+        op(0x1F, 2),
+        0x8000_0000,
+        dst(TEXTURE, 3, 7),
+        op(0x1F, 2),
+        0x9000_0000,
+        sampler(0),
+        op(0x1F, 2),
+        0x9000_0000,
+        sampler(1),
+        // c20 = (0, 1, 0, 0)
+        op(DEF, 5),
+        dst(CONST, 20, 0xF),
+    ];
+    t.extend([0.0_f32, 1.0, 0.0, 0.0].map(f32::to_bits));
+    let project = op(TEXLD, 3) | (1 << 16);
+    t.extend([
+        // r0 = base texture, r1 = cookie (projective)
+        op(TEXLD, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEXTURE, 0),
+        sampler_source(1),
+        project,
+        dst(TEMP, 1, 0xF),
+        src(TEXTURE, 1),
+        sampler_source(0),
+        // r2 = normal, r3 = direction to the light, r4.x = max(N.L, 0)
+        op(NRM, 2),
+        dst(TEMP, 2, 7),
+        src(TEXTURE, 2),
+        op(NRM, 2),
+        dst(TEMP, 3, 7),
+        src(TEXTURE, 3),
+        op(DP3, 3),
+        dst(TEMP, 4, 1),
+        src(TEMP, 2),
+        src(TEMP, 3),
+        op(MAX, 3),
+        dst(TEMP, 4, 1),
+        src(TEMP, 4),
+        src_c(CONST, 20, 0),
+    ]);
+    t.extend(flashlight_attenuation_tokens());
+    t.extend(flashlight_output_tokens());
+    t
+}
+
+/// Distance, attenuation and the two masks of the flashlight pixel shader: leaves
+/// `N.L * attenuation * masks` in `r4.x`.
+fn flashlight_attenuation_tokens() -> Vec<u32> {
+    use asm::{
+        ADD, CMP, CONST, DP3, MAD, MOV, MUL, RCP, RSQ, TEMP, TEXTURE, dst, neg, op, src, src_c,
+    };
+    vec![
+        // r5.x = d^2, r7.x = d
+        op(DP3, 3),
+        dst(TEMP, 5, 1),
+        src(TEXTURE, 3),
+        src(TEXTURE, 3),
+        op(RSQ, 2),
+        dst(TEMP, 6, 1),
+        src_c(TEMP, 5, 0),
+        op(RCP, 2),
+        dst(TEMP, 7, 1),
+        src_c(TEMP, 6, 0),
+        // r8.x = 1 / (constant + linear * d + quadratic * d^2)
+        op(MUL, 3),
+        dst(TEMP, 8, 1),
+        src_c(TEMP, 7, 0),
+        src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 1),
+        op(MAD, 4),
+        dst(TEMP, 8, 1),
+        src_c(TEMP, 5, 0),
+        src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 2),
+        src_c(TEMP, 8, 0),
+        op(ADD, 3),
+        dst(TEMP, 8, 1),
+        src_c(TEMP, 8, 0),
+        src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 0),
+        op(RCP, 2),
+        dst(TEMP, 8, 1),
+        src_c(TEMP, 8, 0),
+        // r10.x = 1 inside the far plane, r11.x = 1 in front of the projector
+        op(MOV, 2),
+        dst(TEMP, 9, 0xF),
+        src(CONST, 20),
+        op(ADD, 3),
+        dst(TEMP, 10, 1),
+        src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 3),
+        neg(src_c(TEMP, 7, 0)),
+        op(CMP, 4),
+        dst(TEMP, 10, 1),
+        src_c(TEMP, 10, 0),
+        src_c(TEMP, 9, 1),
+        src_c(TEMP, 9, 0),
+        op(CMP, 4),
+        dst(TEMP, 11, 1),
+        src_c(TEXTURE, 1, 3),
+        src_c(TEMP, 9, 1),
+        src_c(TEMP, 9, 0),
+        // r4.x = N.L * attenuation * masks
+        op(MUL, 3),
+        dst(TEMP, 4, 1),
+        src_c(TEMP, 4, 0),
+        src_c(TEMP, 8, 0),
+        op(MUL, 3),
+        dst(TEMP, 4, 1),
+        src_c(TEMP, 4, 0),
+        src_c(TEMP, 10, 0),
+        op(MUL, 3),
+        dst(TEMP, 4, 1),
+        src_c(TEMP, 4, 0),
+        src_c(TEMP, 11, 0),
+    ]
+}
+
+/// The end of the flashlight pixel shader: the cookie, colour and `r4.x` combined with the base
+/// texture and the tint.
+fn flashlight_output_tokens() -> Vec<u32> {
+    use asm::{CONST, MOV, MUL, PIXEL_OUT, TEMP, dst, op, src, src_c};
+    vec![
+        // r1.xyz = cookie * colour * r4.x; r0.xyz = base * tint * r1
+        op(MUL, 3),
+        dst(TEMP, 1, 7),
+        src(TEMP, 1),
+        src(CONST, FLASHLIGHT_COLOR_CONSTANT),
+        op(MUL, 3),
+        dst(TEMP, 1, 7),
+        src(TEMP, 1),
+        src_c(TEMP, 4, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEMP, 0),
+        src(CONST, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src(TEMP, 1),
+        op(MOV, 2),
+        dst(PIXEL_OUT, 0, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]
+}
+
 fn to_bytes(tokens: &[u32]) -> Vec<u8> {
     tokens.iter().flat_map(|t| t.to_le_bytes()).collect()
 }
@@ -893,6 +1117,14 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
             single(to_bytes(&lit_scale_show_pixel_tokens())).to_bytes()?,
         ),
     ];
+    files.push((
+        format!("{FLASHLIGHT_VERTEX_SHADER}.vcs"),
+        single(to_bytes(&flashlight_vertex_tokens())).to_bytes()?,
+    ));
+    files.push((
+        format!("{FLASHLIGHT_PIXEL_SHADER}.vcs"),
+        single(to_bytes(&flashlight_pixel_tokens())).to_bytes()?,
+    ));
     for (stage, name) in LIT_STAGE_NUMBERS.into_iter().zip(LIT_VERTEX_STAGES) {
         files.push((format!("{name}.vcs"), stage_file(stage).to_bytes()?));
     }
@@ -961,6 +1193,8 @@ mod tests {
             (LIT_PIXEL_SHADER, 0xFFFF_0200),
             (LIT_SCALED_PIXEL_SHADER, 0xFFFF_0200),
             (LIT_SCALE_SHOW_PIXEL_SHADER, 0xFFFF_0200),
+            (FLASHLIGHT_VERTEX_SHADER, 0xFFFE_0200),
+            (FLASHLIGHT_PIXEL_SHADER, 0xFFFF_0200),
         ] {
             let bytes = &files.iter().find(|(n, _)| n.starts_with(name)).unwrap().1;
             let parsed = ShaderFile::from_bytes(bytes).unwrap();

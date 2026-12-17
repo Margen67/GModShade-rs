@@ -334,6 +334,12 @@ Materials (apply them to a prop with `SetMaterial`, or to a brush):
   `$alphatestreference 0.5`; compare it with `test_alphatest_lit` at the same angle and position
   (a difference-mode screenshot like the lighting one).
 
+## Flashlight (untested in game)
+
+Lit materials (`$gmodshade_lit 1`) get a flashlight pass: the engine is told to request it (modulation flag 4 while the flashlight is on), and we draw additively with `gmodshade_flash_vs20`/`ps20` using the engine's flashlight state. It is **unshadowed** (no depth texture), so the light passes through objects.
+
+To test: run `gmodshaders_test`, then `impulse 100` near the cubes and compare `test_lit` with `ref_stock_lit`. Paste the console lines containing `pass with modulation flags` and `flashlight pass:`.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default
