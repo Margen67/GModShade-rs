@@ -97,6 +97,7 @@ mod asm {
     pub(super) const RSQ: u32 = 7;
     pub(super) const DP3: u32 = 8;
     pub(super) const DP4: u32 = 9;
+    pub(super) const MIN: u32 = 0x0A;
     pub(super) const MAX: u32 = 0x0B;
     pub(super) const SLT: u32 = 0x0C;
     pub(super) const ABS: u32 = 0x23;
@@ -927,6 +928,9 @@ fn flashlight_pixel_tokens() -> Vec<u32> {
         dst(CONST, 20, 0xF),
     ];
     t.extend([0.0_f32, 1.0, 0.0, 0.0].map(f32::to_bits));
+    // c21 = (2.5, 0, 0, 0): the far fall-off spans the last 40% of the range
+    t.extend([op(DEF, 5), dst(CONST, 21, 0xF)]);
+    t.extend([2.5_f32, 0.0, 0.0, 0.0].map(f32::to_bits));
     let project = op(TEXLD, 3) | (1 << 16);
     t.extend([
         // r0 = base texture, r1 = cookie (projective)
@@ -963,7 +967,8 @@ fn flashlight_pixel_tokens() -> Vec<u32> {
 /// `N.L * attenuation * masks` in `r4.x`.
 fn flashlight_attenuation_tokens() -> Vec<u32> {
     use asm::{
-        ADD, CMP, CONST, DP3, MAD, MOV, MUL, RCP, RSQ, TEMP, TEXTURE, dst, neg, op, src, src_c,
+        ADD, CMP, CONST, DP3, MAD, MAX, MIN, MOV, MUL, RCP, RSQ, TEMP, TEXTURE, dst, neg, op, src,
+        src_c,
     };
     vec![
         // r5.x = d^2, r7.x = d
@@ -977,11 +982,15 @@ fn flashlight_attenuation_tokens() -> Vec<u32> {
         op(RCP, 2),
         dst(TEMP, 7, 1),
         src_c(TEMP, 6, 0),
-        // r8.x = 1 / (constant + linear * d + quadratic * d^2)
+        // r8.x = saturate(constant + linear / d + quadratic / d^2), as the stock shader does
         op(MUL, 3),
         dst(TEMP, 8, 1),
-        src_c(TEMP, 7, 0),
+        src_c(TEMP, 6, 0),
         src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 1),
+        op(MUL, 3),
+        dst(TEMP, 5, 1),
+        src_c(TEMP, 6, 0),
+        src_c(TEMP, 6, 0),
         op(MAD, 4),
         dst(TEMP, 8, 1),
         src_c(TEMP, 5, 0),
@@ -991,22 +1000,38 @@ fn flashlight_attenuation_tokens() -> Vec<u32> {
         dst(TEMP, 8, 1),
         src_c(TEMP, 8, 0),
         src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 0),
-        op(RCP, 2),
+        op(MIN, 3),
         dst(TEMP, 8, 1),
         src_c(TEMP, 8, 0),
-        // r10.x = 1 inside the far plane, r11.x = 1 in front of the projector
-        op(MOV, 2),
-        dst(TEMP, 9, 0xF),
-        src(CONST, 20),
+        src_c(CONST, 20, 1),
+        // r10.x = the end fall-off, saturate((farZ - d) * 2.5 / farZ)
+        op(RCP, 2),
+        dst(TEMP, 5, 1),
+        src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 3),
         op(ADD, 3),
         dst(TEMP, 10, 1),
         src_c(CONST, FLASHLIGHT_ATTENUATION_CONSTANT, 3),
         neg(src_c(TEMP, 7, 0)),
-        op(CMP, 4),
+        op(MUL, 3),
         dst(TEMP, 10, 1),
         src_c(TEMP, 10, 0),
-        src_c(TEMP, 9, 1),
-        src_c(TEMP, 9, 0),
+        src_c(TEMP, 5, 0),
+        op(MUL, 3),
+        dst(TEMP, 10, 1),
+        src_c(TEMP, 10, 0),
+        src_c(CONST, 21, 0),
+        op(MAX, 3),
+        dst(TEMP, 10, 1),
+        src_c(TEMP, 10, 0),
+        src_c(CONST, 20, 0),
+        op(MIN, 3),
+        dst(TEMP, 10, 1),
+        src_c(TEMP, 10, 0),
+        src_c(CONST, 20, 1),
+        // r11.x = 1 in front of the projector
+        op(MOV, 2),
+        dst(TEMP, 9, 0xF),
+        src(CONST, 20),
         op(CMP, 4),
         dst(TEMP, 11, 1),
         src_c(TEXTURE, 1, 3),
