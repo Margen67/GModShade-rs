@@ -345,6 +345,10 @@ To test: run `gmodshaders_test`, then `impulse 100` near the cubes and compare `
 
 The engine accepted `gmodshade_test_vs30`/`ps30` and the unlit cubes drew, so 3.0 is the default for the unlit shader. The lit and flashlight shaders are still `vs_2_0`/`ps_2_0`: porting them is not a token conversion, see `docs/reverse-engineering/shader-model-3.md`.
 
+### Light count register test (`test_lit_count`, untested)
+
+With `gmodshaders_debug_materials 1`, `gmodshaders_test` also spawns `test_lit_count`. Its `vs_3_0` loops `i0` times and colours the cube `(i0/4, 0, 1)`: blue means `i0` is 0, more red means more iterations. Stand with the cube lit by 0, 1 and 2 lights (for example with and without the flashlight/extra lights) and report the colour. Blue everywhere means the engine does not set `i0` for our draws.
+
 ## Building
 
 Rust nightly (see `rust-toolchain.toml`). `cargo build --release --locked`. CI/release builds use the default

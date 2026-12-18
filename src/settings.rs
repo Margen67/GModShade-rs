@@ -152,13 +152,13 @@ impl Settings {
 
 /// The lighting level a material is drawn with.
 ///
-/// `$gmodshade_lit` 1 is the stock-structure lit shader (level 20), and the debugging ladder (2 to 19, 21, 22) falls back to it unless
+/// `$gmodshade_lit` 1 is the stock-structure lit shader (level 20), and the debugging ladder (2 to 19, 21 to 23) falls back to it unless
 /// `gmodshaders_debug_materials` is on.
 #[must_use]
 pub const fn effective_level(raw: i32, debug_materials: bool) -> i32 {
     match raw {
         1 => 20,
-        2..=19 | 21 | 22 if !debug_materials => 20,
+        2..=19 | 21 | 22 | 23 if !debug_materials => 20,
         other => other,
     }
 }

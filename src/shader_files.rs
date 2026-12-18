@@ -60,6 +60,11 @@ pub const LIT_SCALE_SHOW_PIXEL_SHADER: &str = "gmodshade_lit_scaleshow_ps20";
 pub const TEST_VERTEX_SHADER_30: &str = "gmodshade_test_vs30";
 /// Name of the `ps_3_0` copy of the test pixel shader.
 pub const TEST_PIXEL_SHADER_30: &str = "gmodshade_test_ps30";
+/// Name of the `vs_3_0` diagnostic that loops `i0` times (the engine's light count register) and
+/// shows the count as a colour (`$gmodshade_lit 23`).
+pub const COUNT_VERTEX_SHADER_30: &str = "gmodshade_count_vs30";
+/// Name of the pixel shader that outputs the colour of [`COUNT_VERTEX_SHADER_30`].
+pub const COUNT_PIXEL_SHADER_30: &str = "gmodshade_count_ps30";
 /// Name of the flashlight pass vertex shader.
 pub const FLASHLIGHT_VERTEX_SHADER: &str = "gmodshade_flash_vs20";
 /// Name of the flashlight pass pixel shader.
@@ -918,6 +923,72 @@ const TEST_PIXEL_TOKENS_30: [u32; 19] = [
     0x0000_FFFF,
 ];
 
+/// `vs_3_0` diagnostic: `rep i0` adds a quarter to the red channel per iteration, so the colour
+/// is `(i0 / 4, 0, 1, 1)`; blue means `i0` is 0.
+///
+/// ```text
+/// def c20, 0.25, 0, 0, 0
+/// def c21, 0, 0, 1, 1
+/// dcl_position v0
+/// dcl_position o0
+/// dcl_color0 o1
+/// mov r0, c21
+/// rep i0
+///   add r0.x, r0.x, c20.x
+/// endrep
+/// dp4 o0.x, v0, c4  (and y, z, w with c5 to c7)
+/// mov o1, r0
+/// ```
+fn count_vertex_tokens_30() -> Vec<u32> {
+    use asm::{ADD, CONST, DEF, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, op, src, src_c};
+    let dcl = |usage: u32, register: u32| [op(0x1F, 2), 0x8000_0000 | usage, register];
+    let mut t = vec![0xFFFE_0300];
+    for (register, values) in [(20, [0.25_f32, 0.0, 0.0, 0.0]), (21, [0.0, 0.0, 1.0, 1.0])] {
+        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
+        t.extend(values.map(f32::to_bits));
+    }
+    t.extend(dcl(0, dst(INPUT, 0, 0xF)));
+    t.extend(dcl(0, dst(TEXCOORD_OUT, 0, 0xF)));
+    t.extend(dcl(10, dst(TEXCOORD_OUT, 1, 0xF)));
+    t.extend([op(MOV, 2), dst(TEMP, 0, 0xF), src(CONST, 21)]);
+    // rep i0: an integer constant register (type 7)
+    t.extend([op(0x26, 1), 0xF0E4_0000]);
+    t.extend([
+        op(ADD, 3),
+        dst(TEMP, 0, 1),
+        src_c(TEMP, 0, 0),
+        src_c(CONST, 20, 0),
+    ]);
+    t.push(0x0000_0027);
+    for row in 0..4 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEXCOORD_OUT, 0, 1 << row),
+            src(INPUT, 0),
+            src(CONST, 4 + row),
+        ]);
+    }
+    t.extend([
+        op(MOV, 2),
+        dst(TEXCOORD_OUT, 1, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]);
+    t
+}
+
+/// `ps_3_0`: outputs the interpolated colour.
+const COUNT_PIXEL_TOKENS_30: [u32; 8] = [
+    0xFFFF_0300,
+    0x0200_001F,
+    0x8000_000A,
+    0x900F_0000,
+    0x0200_0001,
+    0x800F_0800,
+    0x90E4_0000,
+    0x0000_FFFF,
+];
+
 /// First vertex shader constant of the flashlight pass.
 ///
 /// The light's position (`xyz`) comes first, then the four rows of the world-to-texture matrix. The stock flashlight vertex shaders use the same
@@ -1210,6 +1281,14 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
             single(to_bytes(&test_vertex_tokens_30())).to_bytes()?,
         ),
         (
+            format!("{COUNT_VERTEX_SHADER_30}.vcs"),
+            single(to_bytes(&count_vertex_tokens_30())).to_bytes()?,
+        ),
+        (
+            format!("{COUNT_PIXEL_SHADER_30}.vcs"),
+            single(to_bytes(&COUNT_PIXEL_TOKENS_30)).to_bytes()?,
+        ),
+        (
             format!("{TEST_PIXEL_SHADER_30}.vcs"),
             single(to_bytes(&TEST_PIXEL_TOKENS_30)).to_bytes()?,
         ),
@@ -1254,7 +1333,12 @@ mod tests {
         let mut at = 1;
         while tokens[at] != 0x0000_FFFF {
             let length = ((tokens[at] >> 24) & 0xF) as usize;
-            assert_ne!(length, 0, "instruction at token {at} has no operands");
+            // `endrep`, `endloop`, `else`, `endif` and `ret` take no operands.
+            let bare = matches!(tokens[at] & 0xFFFF, 0x1C | 0x1D | 0x27 | 0x2A | 0x2B);
+            assert!(
+                length != 0 || bare,
+                "instruction at token {at} has no operands"
+            );
             at += 1 + length;
         }
         assert_eq!(at, tokens.len() - 1, "end token must be last");
@@ -1298,6 +1382,8 @@ mod tests {
             (TEST_PIXEL_SHADER, 0xFFFF_0200),
             (TEST_VERTEX_SHADER_30, 0xFFFE_0300),
             (TEST_PIXEL_SHADER_30, 0xFFFF_0300),
+            (COUNT_VERTEX_SHADER_30, 0xFFFE_0300),
+            (COUNT_PIXEL_SHADER_30, 0xFFFF_0300),
             (LIT_VERTEX_SHADER, 0xFFFE_0200),
             (LIT_PIXEL_SHADER, 0xFFFF_0200),
             (LIT_SCALED_PIXEL_SHADER, 0xFFFF_0200),
