@@ -440,7 +440,9 @@ unsafe fn log_material_vars(params: Vars) {
 /// The vertex shader for a material level. `gmodshaders_lit_vs_test` swaps a lit material's for
 /// the test shader, to find which stage the engine rejects.
 fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
-    if level == 0 || settings.lit_vs_test {
+    if level == 0 && settings.shader_model == 30 {
+        c"gmodshade_test_vs30"
+    } else if level == 0 || settings.lit_vs_test {
         c"gmodshade_test_vs20"
     } else if level >= 2 {
         let chosen = usize::try_from(level - 2)
@@ -460,7 +462,9 @@ fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'s
 
 /// The pixel shader for a material level (`gmodshaders_lit_ps_test` swaps in the test shader).
 fn pixel_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'static CStr {
-    if level != 0 && !settings.lit_ps_test {
+    if level == 0 && settings.shader_model == 30 {
+        c"gmodshade_test_ps30"
+    } else if level != 0 && !settings.lit_ps_test {
         // Levels 20 to 22 write the lighting to texture coordinate 1, which only their own pixel
         // shaders read.
         match level {

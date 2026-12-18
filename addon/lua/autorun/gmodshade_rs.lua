@@ -157,6 +157,8 @@ if CLIENT then
             "1: lit materials use the test vertex shader (reload materials)"),
         debug_materials = CreateClientConVar("gmodshaders_debug_materials", "0", true, false,
             "1: enable the lighting debugging materials (test_lit_*, reload materials)"),
+        shader_model = CreateClientConVar("gmodshaders_shader_model", "20", true, false,
+            "20 or 30: shader model of the unlit test shader, 30 is an experiment (reload materials)"),
         lit_ps_test = CreateClientConVar("gmodshaders_lit_ps_test", "0", true, false,
             "1: lit materials use the test pixel shader (reload materials)"),
     }

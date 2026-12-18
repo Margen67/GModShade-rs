@@ -56,6 +56,10 @@ pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
 pub const LIT_SCALED_PIXEL_SHADER: &str = "gmodshade_lit_scaled_ps20";
 /// Name of the diagnostic pixel shader that shows `c30.xyz / 2` as the colour.
 pub const LIT_SCALE_SHOW_PIXEL_SHADER: &str = "gmodshade_lit_scaleshow_ps20";
+/// Name of the `vs_3_0` copy of the test vertex shader (the shader model 3.0 experiment).
+pub const TEST_VERTEX_SHADER_30: &str = "gmodshade_test_vs30";
+/// Name of the `ps_3_0` copy of the test pixel shader.
+pub const TEST_PIXEL_SHADER_30: &str = "gmodshade_test_ps30";
 /// Name of the flashlight pass vertex shader.
 pub const FLASHLIGHT_VERTEX_SHADER: &str = "gmodshade_flash_vs20";
 /// Name of the flashlight pass pixel shader.
@@ -844,6 +848,76 @@ const TEST_PIXEL_TOKENS: [u32; 19] = [
     0x0000_FFFF,
 ];
 
+/// `vs_3_0` copy of [`TEST_VERTEX_TOKENS`]. Shader model 3.0 declares its outputs too, and
+/// writes them through output registers (type 6) instead of the 2.0 position/texcoord ones.
+///
+/// ```text
+/// dcl_position v0
+/// dcl_texcoord0 v1
+/// dcl_position o0
+/// dcl_texcoord0 o1
+/// dp4 o0.x, v0, c4
+/// dp4 o0.y, v0, c5
+/// dp4 o0.z, v0, c6
+/// dp4 o0.w, v0, c7
+/// mov o1, v1
+/// ```
+fn test_vertex_tokens_30() -> Vec<u32> {
+    use asm::{CONST, DP4, INPUT, MOV, TEXCOORD_OUT, dst, op, src};
+    let dcl = |usage: u32, register: u32| [op(0x1F, 2), 0x8000_0000 | usage, register];
+    let mut t = vec![0xFFFE_0300];
+    t.extend(dcl(0, 0x900F_0000));
+    t.extend(dcl(5, 0x900F_0001));
+    t.extend(dcl(0, dst(TEXCOORD_OUT, 0, 0xF)));
+    t.extend(dcl(5, dst(TEXCOORD_OUT, 1, 0xF)));
+    for row in 0..4 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEXCOORD_OUT, 0, 1 << row),
+            src(INPUT, 0),
+            src(CONST, 4 + row),
+        ]);
+    }
+    t.extend([
+        op(MOV, 2),
+        dst(TEXCOORD_OUT, 1, 0xF),
+        src(INPUT, 1),
+        0x0000_FFFF,
+    ]);
+    t
+}
+
+/// `ps_3_0` copy of [`TEST_PIXEL_TOKENS`]: the texture coordinate arrives in an input register.
+///
+/// ```text
+/// dcl_texcoord0 v0
+/// dcl_2d s0
+/// texld r0, v0, s0
+/// mul r0, r0, c0
+/// mov oC0, r0
+/// ```
+const TEST_PIXEL_TOKENS_30: [u32; 19] = [
+    0xFFFF_0300,
+    0x0200_001F,
+    0x8000_0005,
+    0x900F_0000,
+    0x0200_001F,
+    0x9000_0000,
+    0xA00F_0800,
+    0x0300_0042,
+    0x800F_0000,
+    0x90E4_0000,
+    0xA0E4_0800,
+    0x0300_0005,
+    0x800F_0000,
+    0x80E4_0000,
+    0xA0E4_0000,
+    0x0200_0001,
+    0x800F_0800,
+    0x80E4_0000,
+    0x0000_FFFF,
+];
+
 /// First vertex shader constant of the flashlight pass.
 ///
 /// The light's position (`xyz`) comes first, then the four rows of the world-to-texture matrix. The stock flashlight vertex shaders use the same
@@ -1131,6 +1205,14 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     let mut files = vec![
         (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
         (format!("{TEST_PIXEL_SHADER}.vcs"), pixel.to_bytes()?),
+        (
+            format!("{TEST_VERTEX_SHADER_30}.vcs"),
+            single(to_bytes(&test_vertex_tokens_30())).to_bytes()?,
+        ),
+        (
+            format!("{TEST_PIXEL_SHADER_30}.vcs"),
+            single(to_bytes(&TEST_PIXEL_TOKENS_30)).to_bytes()?,
+        ),
         (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
         (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
         (
@@ -1214,6 +1296,8 @@ mod tests {
         for (name, expected) in [
             (TEST_VERTEX_SHADER, 0xFFFE_0200),
             (TEST_PIXEL_SHADER, 0xFFFF_0200),
+            (TEST_VERTEX_SHADER_30, 0xFFFE_0300),
+            (TEST_PIXEL_SHADER_30, 0xFFFF_0300),
             (LIT_VERTEX_SHADER, 0xFFFE_0200),
             (LIT_PIXEL_SHADER, 0xFFFF_0200),
             (LIT_SCALED_PIXEL_SHADER, 0xFFFF_0200),

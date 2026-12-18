@@ -68,6 +68,7 @@ needed**; if not, change level or `retry`). The module logs `debug variables: no
 | `gmodshaders_vertex_format` | empty | hexadecimal vertex format override, *reload* |
 | `gmodshaders_lit_vs_test` | `0` | lit materials use the test vertex shader, *reload* |
 | `gmodshaders_lit_ps_test` | `0` | lit materials use the test pixel shader, *reload* |
+| `gmodshaders_shader_model` | `20` | `30`: unlit materials (`test`, `test_additive`, ...) use `vs_3_0`/`ps_3_0` copies of the test shader (experiment), *reload* |
 | `gmodshaders_debug_materials` | `0` | enable the lighting debugging ladder (`test_lit_*`, `$gmodshade_lit` 2 to 19, 21, 22); without it those levels draw as `test_lit` and `gmodshaders_test` skips them, *reload* |
 
 ## Testing the proof of concept
@@ -339,6 +340,10 @@ Materials (apply them to a prop with `SetMaterial`, or to a brush):
 Lit materials (`$gmodshade_lit 1`) get a flashlight pass: the engine is told to request it (modulation flag 4 while the flashlight is on), and we draw additively with `gmodshade_flash_vs20`/`ps20` using the engine's flashlight state. It is **unshadowed** (no depth texture), so the light passes through objects.
 
 To test: run `gmodshaders_test`, then `impulse 100` near the cubes and compare `test_lit` with `ref_stock_lit`. Paste the console lines containing `pass with modulation flags` and `flashlight pass:`.
+
+## Shader model 3.0 experiment (untested in game)
+
+Set `gmodshaders_shader_model 30` and run `gmodshaders_test`. The unlit cubes should look the same as with `20`. The console should show the changed variable (`shader_model=30`). If the cubes vanish or the engine prints a shader load error, paste the console: that means the engine did not accept `gmodshade_test_vs30`/`ps30`.
 
 ## Building
 
