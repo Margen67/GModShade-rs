@@ -536,6 +536,14 @@ extern "C" fn draw_elements(
             material_flags2(params),
         )
     };
+    // With shader model 3.0 selected only 3.0 shaders are used. The lit and flashlight shaders
+    // are still 2.0, so lit materials draw unlit (and take no flashlight pass) until they are
+    // ported; the `$gmodshade_lit 23` diagnostic is 3.0 and stays.
+    let level = if settings.shader_model == 30 && level != 23 {
+        0
+    } else {
+        level
+    };
     let lit = level != 0;
     let flashlight = modulation_flags & MODULATION_FLASHLIGHT != 0
         || (api.is_null() && flags2 & FLAGS2_USE_FLASHLIGHT != 0);
