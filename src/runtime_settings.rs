@@ -41,7 +41,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         lit_vs_test: false,
         lit_ps_test: false,
         debug_materials: false,
-        shader_model: 20,
+        shader_model: 30,
     },
     path: None,
     located: false,

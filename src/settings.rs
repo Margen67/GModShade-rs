@@ -39,7 +39,7 @@ pub struct Settings {
     /// Enable the lighting debugging materials, `$gmodshade_lit` 2 to 19, 21 and 22
     /// (`gmodshaders_debug_materials`).
     pub debug_materials: bool,
-    /// Shader model of the unlit test shader: 20 (default) or 30, the `vs_3_0`/`ps_3_0` experiment
+    /// Shader model of the unlit test shader: 30 (default, `vs_3_0`/`ps_3_0`) or 20
     /// (`gmodshaders_shader_model`).
     pub shader_model: u32,
 }
@@ -56,7 +56,7 @@ impl Default for Settings {
             lit_vs_test: false,
             lit_ps_test: false,
             debug_materials: false,
-            shader_model: 20,
+            shader_model: 30,
         }
     }
 }
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn every_switch_is_read() {
         let text = "debug_materials=1\nlight_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
-                    skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\nshader_model=30\n";
+                    skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\nshader_model=20\n";
         let settings = Settings::parse(text);
         assert_eq!(
             settings,
@@ -203,7 +203,7 @@ mod tests {
                 lit_vs_test: true,
                 lit_ps_test: true,
                 debug_materials: true,
-                shader_model: 30,
+                shader_model: 20,
             }
         );
         assert_eq!(
@@ -216,7 +216,7 @@ mod tests {
                 "lit_vs_test=1",
                 "lit_ps_test=1",
                 "debug_materials=1",
-                "shader_model=30",
+                "shader_model=20",
                 "vertex_format=0x403"
             ]
         );
