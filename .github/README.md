@@ -68,7 +68,7 @@ needed**; if not, change level or `retry`). The module logs `debug variables: no
 | `gmodshaders_vertex_format` | empty | hexadecimal vertex format override, *reload* |
 | `gmodshaders_lit_vs_test` | `0` | lit materials use the test vertex shader, *reload* |
 | `gmodshaders_lit_ps_test` | `0` | lit materials use the test pixel shader, *reload* |
-| `gmodshaders_shader_model` | `30` | shader model of the unlit shader (`test`, `test_additive`, ...): `30` is `vs_3_0`/`ps_3_0`, `20` the original `vs_2_0`/`ps_2_0`; with `30` lit materials draw unlit and get no flashlight pass until the lit shaders are ported (no 2.0 shader file is loaded), *reload* |
+| `gmodshaders_shader_model` | `30` | shader model of the unlit shader (`test`, `test_additive`, ...): `30` is `vs_3_0`/`ps_3_0`, `20` the original `vs_2_0`/`ps_2_0`; with `30` lit materials use the 3.0 lit shader (a `rep i0` light loop), but get no flashlight pass until that is ported, and the debugging ladder draws unlit (no 2.0 shader file is loaded), *reload* |
 | `gmodshaders_debug_materials` | `0` | enable the lighting debugging ladder (`test_lit_*`, `$gmodshade_lit` 2 to 19, 21, 22); without it those levels draw as `test_lit` and `gmodshaders_test` skips them, *reload* |
 
 ## Testing the proof of concept

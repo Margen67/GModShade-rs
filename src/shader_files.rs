@@ -65,6 +65,10 @@ pub const TEST_PIXEL_SHADER_30: &str = "gmodshade_test_ps30";
 pub const COUNT_VERTEX_SHADER_30: &str = "gmodshade_count_vs30";
 /// Name of the pixel shader that outputs the colour of [`COUNT_VERTEX_SHADER_30`].
 pub const COUNT_PIXEL_SHADER_30: &str = "gmodshade_count_ps30";
+/// Name of the `vs_3_0` lit vertex shader: one shader for every light count (`rep i0`).
+pub const LIT_VERTEX_SHADER_30: &str = "gmodshade_lit_vs30";
+/// Name of the `ps_3_0` lit pixel shader.
+pub const LIT_PIXEL_SHADER_30: &str = "gmodshade_lit_scaled_ps30";
 /// Name of the flashlight pass vertex shader.
 pub const FLASHLIGHT_VERTEX_SHADER: &str = "gmodshade_flash_vs20";
 /// Name of the flashlight pass pixel shader.
@@ -462,6 +466,8 @@ const LIGHT_STRIDE: u32 = 5;
 pub const MAX_LIGHTS: u32 = 2;
 /// The constant holding a tiny positive number, defined by the shader (for the spot `pow`).
 const TINY: u32 = 20;
+/// The constant holding the light array stride, for the `vs_3_0` loop counter.
+const LIGHT_STEP: u32 = 19;
 
 /// Adds `lights` local lights to r4, from the engine's light constants, using the same formula as
 /// the stock one-light variant (read from the shipped `.vcs`): point, spot and directional lights
@@ -469,13 +475,19 @@ const TINY: u32 = 20;
 /// r8 to r11. A vertex shader instruction may read only one constant register, so every step
 /// has at most one.
 fn push_lights(t: &mut Vec<u32>, lights: u32) {
-    use asm::{ADD, CONST, INPUT, MOV, MUL, TEMP, dst, neg, op, src, src_c};
-    const DP4: u32 = 9;
-    const RSQ: u32 = 7;
     if lights == 0 {
         return;
     }
-    // r8 = world position of the vertex (w = 1)
+    push_world_position(t);
+    for light in 0..lights.min(MAX_LIGHTS) {
+        push_one_light(t, LIGHT_INFO + light * LIGHT_STRIDE);
+    }
+}
+
+/// r8 = the world position of the vertex (w = 1).
+fn push_world_position(t: &mut Vec<u32>) {
+    use asm::{CONST, INPUT, MOV, TEMP, dst, op, src, src_c};
+    const DP4: u32 = 9;
     for row in 0..3 {
         t.extend([
             op(DP4, 3),
@@ -485,31 +497,34 @@ fn push_lights(t: &mut Vec<u32>, lights: u32) {
         ]);
     }
     t.extend([op(MOV, 2), dst(TEMP, 8, 8), src_c(CONST, 0, 1)]);
-    for light in 0..lights.min(MAX_LIGHTS) {
-        let b = LIGHT_INFO + light * LIGHT_STRIDE;
-        t.extend([
-            // r9 = light position - vertex; r10.x = distance squared, r10.y = 1 / distance
-            op(ADD, 3),
-            dst(TEMP, 9, 0xF),
-            src(CONST, b + 2),
-            neg(src(TEMP, 8)),
-            op(asm::DP3, 3),
-            dst(TEMP, 10, 1),
-            src(TEMP, 9),
-            src(TEMP, 9),
-            op(RSQ, 2),
-            dst(TEMP, 10, 2),
-            src_c(TEMP, 10, 0),
-            // r11 = unit vector to the light
-            op(MUL, 3),
-            dst(TEMP, 11, 0xF),
-            src(TEMP, 9),
-            src_c(TEMP, 10, 1),
-        ]);
-        push_spot(t, b);
-        push_attenuation(t, b);
-        push_light_sum(t, b);
-    }
+}
+
+/// Adds the light whose five registers start at `b` to r4 (see [`push_lights`]).
+fn push_one_light(t: &mut Vec<u32>, b: u32) {
+    use asm::{ADD, MUL, TEMP, dst, neg, op, src, src_c};
+    const RSQ: u32 = 7;
+    t.extend([
+        // r9 = light position - vertex; r10.x = distance squared, r10.y = 1 / distance
+        op(ADD, 3),
+        dst(TEMP, 9, 0xF),
+        src(asm::CONST, b + 2),
+        neg(src(TEMP, 8)),
+        op(asm::DP3, 3),
+        dst(TEMP, 10, 1),
+        src(TEMP, 9),
+        src(TEMP, 9),
+        op(RSQ, 2),
+        dst(TEMP, 10, 2),
+        src_c(TEMP, 10, 0),
+        // r11 = unit vector to the light
+        op(MUL, 3),
+        dst(TEMP, 11, 0xF),
+        src(TEMP, 9),
+        src_c(TEMP, 10, 1),
+    ]);
+    push_spot(t, b);
+    push_attenuation(t, b);
+    push_light_sum(t, b);
 }
 
 /// Light `b`: r2.x = the spot factor `min(max((cos - c.z) * c.w, tiny) ^ c.x, 1)`, from r11.
@@ -989,6 +1004,169 @@ const COUNT_PIXEL_TOKENS_30: [u32; 8] = [
     0x0000_FFFF,
 ];
 
+/// A register token reading one of the five registers of a light, in the form the stock
+/// shaders use for the light array.
+const fn is_light_register(token: u32) -> bool {
+    use asm::CONST;
+    let kind = ((token >> 28) & 7) | (((token >> 11) & 3) << 3);
+    let number = token & 0x7FF;
+    token & 0x8000_0000 != 0
+        && kind == CONST
+        && number >= LIGHT_INFO
+        && number < LIGHT_INFO + LIGHT_STRIDE
+}
+
+/// Rewrites the source operands that read light registers `c27` to `c31` so that they are
+/// indexed by `a0.x`, as the stock `vs_3_0` does: the register token gets the relative flag
+/// (bit 13) and is followed by the address register token (`a0.x`), which also counts toward
+/// the instruction's length.
+fn relative_light_registers(body: &[u32]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(body.len() + 16);
+    let mut at = 0;
+    while let Some(&opcode) = body.get(at) {
+        let length = ((opcode >> 24) & 0xF) as usize;
+        let operands = body.get(at + 1..=at + length).unwrap_or_default();
+        let indexed = operands.iter().filter(|&&t| is_light_register(t)).count();
+        // The length field is 4 bits wide: at most 15 tokens.
+        out.push((opcode & 0xF0FF_FFFF) | (((length + indexed) as u32) << 24));
+        for &token in operands {
+            if is_light_register(token) {
+                out.extend([token | 0x2000, 0xB000_0000]);
+            } else {
+                out.push(token);
+            }
+        }
+        at += 1 + length;
+    }
+    out
+}
+
+/// `vs_3_0` lit vertex shader, written the way the stock one is: a single shader that loops over
+/// the lights, `rep i0` (the engine's light count register, `g_nLightCountRegister`), indexing
+/// the light array `c27..` with `a0`. Everything else is the 2.0 lighting maths: decode the
+/// vertex normal, rotate it by the model matrix, add the ambient cube, then the lights.
+///
+/// Shader model 3.0 declares its outputs, so the interpolants are `o1` (texture coordinate) and
+/// `o2` (the lighting, unclamped, as the 2.0 shader sends it).
+fn lit_vertex_tokens_30() -> Vec<u32> {
+    use asm::{
+        ADD, CONST, DEF, DP4, INPUT, MOV, NRM, SLT, TEMP, TEXCOORD_OUT, dst, neg, op, src, src_c,
+    };
+    let dcl = |usage: u32, register: u32| [op(0x1F, 2), usage, register];
+    let mut t = vec![0xFFFE_0300];
+    for (register, values) in [
+        (0, [0.0_f32, 1.0, 0.0, 0.0]),
+        (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
+        (2, [-2.0, 1.0, 0.0, 0.0]),
+        (LIGHT_STEP, [5.0, 0.0, 0.0, 0.0]),
+        (TINY, [0.0001, 0.0, 0.0, 0.0]),
+    ] {
+        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
+        t.extend(values.map(f32::to_bits));
+    }
+    t.extend(dcl(0x8000_0000, dst(INPUT, 0, 0xF)));
+    t.extend(dcl(0x8000_0003, dst(INPUT, 1, 0xF)));
+    t.extend(dcl(0x8000_0005, dst(INPUT, 2, 0xF)));
+    t.extend(dcl(0x8000_0000, dst(TEXCOORD_OUT, 0, 0xF)));
+    t.extend(dcl(0x8000_0005, dst(TEXCOORD_OUT, 1, 3)));
+    t.extend(dcl(0x8001_0005, dst(TEXCOORD_OUT, 2, 0xF)));
+    for row in 0..4 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEXCOORD_OUT, 0, 1 << row),
+            src(INPUT, 0),
+            src(CONST, 4 + row),
+        ]);
+    }
+    t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 1, 3), src(INPUT, 2)]);
+    push_decode_normal(&mut t);
+    push_world_normal(&mut t, false);
+    t.extend([
+        op(MOV, 2),
+        dst(TEMP, 0, 8),
+        src_c(TEMP, 0, 0),
+        op(NRM, 2),
+        dst(TEMP, 7, 7),
+        src(TEMP, 0),
+        op(MOV, 2),
+        dst(TEMP, 0, 7),
+        src(TEMP, 7),
+        // r1 = n * n; r2 = (n < 0)
+        op(asm::MUL, 3),
+        dst(TEMP, 1, 0xF),
+        src(TEMP, 0),
+        src(TEMP, 0),
+        op(ADD, 3),
+        dst(TEMP, 2, 0xF),
+        src(TEMP, 0),
+        neg(src(TEMP, 0)),
+        op(SLT, 3),
+        dst(TEMP, 2, 0xF),
+        src(TEMP, 0),
+        src(TEMP, 2),
+    ]);
+    push_ambient_cube(&mut t, 3);
+    push_world_position(&mut t);
+    // r12.x = the offset of the current light in the array, in registers
+    t.extend([op(MOV, 2), dst(TEMP, 12, 1), src_c(CONST, 0, 0)]);
+    t.extend([op(0x26, 1), 0xF0E4_0000]);
+    // mova a0.x, r12.x
+    t.extend([op(0x2E, 2), 0xB001_0000, src_c(TEMP, 12, 0)]);
+    let mut body = Vec::new();
+    push_one_light(&mut body, LIGHT_INFO);
+    t.extend(relative_light_registers(&body));
+    t.extend([
+        op(ADD, 3),
+        dst(TEMP, 12, 1),
+        src_c(TEMP, 12, 0),
+        src_c(CONST, LIGHT_STEP, 0),
+        0x0000_0027,
+        op(MOV, 2),
+        dst(TEXCOORD_OUT, 2, 0xF),
+        src(TEMP, 4),
+        0x0000_FFFF,
+    ]);
+    t
+}
+
+/// `ps_3_0` lit pixel shader: the texture times `c0` times the interpolated lighting times the
+/// light scale in `c1`, as the 2.0 pixel shader does.
+fn lit_pixel_tokens_30() -> Vec<u32> {
+    use asm::{CONST, INPUT, MOV, MUL, PIXEL_OUT, TEMP, dst, op, src, src_c};
+    vec![
+        0xFFFF_0300,
+        op(0x1F, 2),
+        0x8000_0005,
+        dst(INPUT, 0, 0xF),
+        op(0x1F, 2),
+        0x8001_0005,
+        dst(INPUT, 1, 0xF),
+        op(0x1F, 2),
+        0x9000_0000,
+        0xA00F_0800,
+        op(0x42, 3),
+        dst(TEMP, 0, 0xF),
+        src(INPUT, 0),
+        0xA0E4_0800,
+        op(MUL, 3),
+        dst(TEMP, 0, 0xF),
+        src(TEMP, 0),
+        src(CONST, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src(INPUT, 1),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src_c(CONST, LIGHT_SCALE_CONSTANT, 0),
+        op(MOV, 2),
+        dst(PIXEL_OUT, 0, 0xF),
+        src(TEMP, 0),
+        0x0000_FFFF,
+    ]
+}
+
 /// First vertex shader constant of the flashlight pass.
 ///
 /// The light's position (`xyz`) comes first, then the four rows of the world-to-texture matrix. The stock flashlight vertex shaders use the same
@@ -1289,6 +1467,14 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
             single(to_bytes(&COUNT_PIXEL_TOKENS_30)).to_bytes()?,
         ),
         (
+            format!("{LIT_VERTEX_SHADER_30}.vcs"),
+            single(to_bytes(&lit_vertex_tokens_30())).to_bytes()?,
+        ),
+        (
+            format!("{LIT_PIXEL_SHADER_30}.vcs"),
+            single(to_bytes(&lit_pixel_tokens_30())).to_bytes()?,
+        ),
+        (
             format!("{TEST_PIXEL_SHADER_30}.vcs"),
             single(to_bytes(&TEST_PIXEL_TOKENS_30)).to_bytes()?,
         ),
@@ -1382,6 +1568,8 @@ mod tests {
             (TEST_PIXEL_SHADER, 0xFFFF_0200),
             (TEST_VERTEX_SHADER_30, 0xFFFE_0300),
             (TEST_PIXEL_SHADER_30, 0xFFFF_0300),
+            (LIT_VERTEX_SHADER_30, 0xFFFE_0300),
+            (LIT_PIXEL_SHADER_30, 0xFFFF_0300),
             (COUNT_VERTEX_SHADER_30, 0xFFFE_0300),
             (COUNT_PIXEL_SHADER_30, 0xFFFF_0300),
             (LIT_VERTEX_SHADER, 0xFFFE_0200),

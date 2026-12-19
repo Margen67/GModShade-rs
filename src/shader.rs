@@ -444,6 +444,8 @@ fn vertex_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'s
         c"gmodshade_count_vs30"
     } else if level == 0 && settings.shader_model == 30 {
         c"gmodshade_test_vs30"
+    } else if level == 20 && settings.shader_model == 30 {
+        c"gmodshade_lit_vs30"
     } else if level == 0 || settings.lit_vs_test {
         c"gmodshade_test_vs20"
     } else if level >= 2 {
@@ -468,6 +470,8 @@ fn pixel_shader_name(level: c_int, settings: &crate::settings::Settings) -> &'st
         c"gmodshade_count_ps30"
     } else if level == 0 && settings.shader_model == 30 {
         c"gmodshade_test_ps30"
+    } else if level == 20 && settings.shader_model == 30 {
+        c"gmodshade_lit_scaled_ps30"
     } else if level != 0 && !settings.lit_ps_test {
         // Levels 20 to 22 write the lighting to texture coordinate 1, which only their own pixel
         // shaders read.
@@ -536,10 +540,10 @@ extern "C" fn draw_elements(
             material_flags2(params),
         )
     };
-    // With shader model 3.0 selected only 3.0 shaders are used. The lit and flashlight shaders
-    // are still 2.0, so lit materials draw unlit (and take no flashlight pass) until they are
-    // ported; the `$gmodshade_lit 23` diagnostic is 3.0 and stays.
-    let level = if settings.shader_model == 30 && level != 23 {
+    // With shader model 3.0 selected only 3.0 shaders are used: the lit shader (level 20) and the
+    // `$gmodshade_lit 23` diagnostic have 3.0 versions. The debugging ladder (2.0 only) and the
+    // flashlight pass (still 2.0) draw unlit.
+    let level = if settings.shader_model == 30 && !matches!(level, 0 | 20 | 23) {
         0
     } else {
         level
@@ -568,7 +572,7 @@ extern "C" fn draw_elements(
         // SAFETY: `shadow` is the engine's `IShaderShadow` for this call, and this is the
         // snapshot pass, as `shadow` is only non-null there.
         unsafe {
-            if flashlight && lit {
+            if flashlight && lit && settings.shader_model != 30 {
                 flashlight_snapshot(shadow, params, &settings);
             } else {
                 lit_snapshot(shadow, params, level, &settings);
@@ -579,7 +583,7 @@ extern "C" fn draw_elements(
         // SAFETY: `api` is the engine's `IShaderDynamicAPI`, non-null only in the dynamic pass;
         // `params` is this material's parameter array.
         unsafe {
-            if flashlight && lit {
+            if flashlight && lit && settings.shader_model != 30 {
                 flashlight_draw(api, params);
             } else if flashlight {
                 // A material that is not lit takes no light: finish the pass without drawing.
@@ -708,7 +712,7 @@ unsafe fn lit_draw(
             crate::api::commit_ambient_cube(api);
         }
         // Levels 20 and 22 carry one vertex shader per light count; the others have one.
-        let index = if lit && matches!(level, 20 | 22) {
+        let index = if lit && matches!(level, 20 | 22) && settings.shader_model != 30 {
             crate::api::light_count(api).min(crate::shader_files::MAX_LIGHTS)
         } else {
             0
