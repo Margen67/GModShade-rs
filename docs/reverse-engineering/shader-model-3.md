@@ -21,3 +21,7 @@ Until that is known the lit and flashlight shaders stay `vs_2_0`/`ps_2_0` rather
 ## Lit shader port (written, not run in game)
 
 `i0` is set by the engine: `test_lit_count` showed blue in the dark (`i0` = 0) and magenta in bright light (red saturated, so `i0` >= 4), without us setting anything. The `vs_3_0` lit shader (`gmodshade_lit_vs30`) therefore loops `rep i0`, with the light registers `c27..c31` indexed by `a0` (stride 5, a float counter converted with `mova`), exactly as the stock shader does. The per-light maths is the 2.0 one; only the loop, the declarations and the register indexing are 3.0-specific. The matching `ps_3_0` is `gmodshade_lit_scaled_ps30`. One compiled shader replaces the three light-count variants.
+
+## Flashlight port (written, not run in game)
+
+`gmodshade_flash_vs30`/`ps30` declare the four interpolants (texture coordinates 0 to 3) and read them from input registers. The lighting maths (cookie sample, N.L, `const + linear/d + quad/d^2` attenuation, end fall-off, behind-projector mask) does not depend on the shader model, so the instruction sequence is the same as the 2.0 pixel shader; only the register file the interpolants come from differs.
