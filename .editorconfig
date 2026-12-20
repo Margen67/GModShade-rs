@@ -26,3 +26,6 @@ indent_size = 4
 indent_style = space
 indent_size = 2
 trim_trailing_whitespace = false
+
+[{AGENTS.md,CLAUDE.md,docs/STATUS.md}]
+insert_final_newline = false
