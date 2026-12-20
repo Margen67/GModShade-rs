@@ -1,6 +1,6 @@
 # GModShade-rs
 
-Rust module for native custom material shaders in Garry's Mod (win64 dev branch) via D3D9. Replaces EGSM (abandoned). Current status and next steps are in `NOTES.md`.
+Rust module for native custom material shaders in Garry's Mod (win64 dev branch) via D3D9. Replaces EGSM (abandoned). Current status and next steps are in `docs/STATUS.md`.
 
 ## Requirements
 

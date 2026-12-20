@@ -23,3 +23,17 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 2. Lighting: props are done as above. Open: check spot/directional lights and the light count above two; then the other VMT parameters, skinning, world/lightmaps/displacements, decals. Flashlight: done and confirmed in game, without shadows (depth texture) as the open part. The lighting debugging ladder (`$gmodshade_lit` 2 to 22, the `test_lit_*` materials) can be removed once nothing needs it.
 3. Lua API, reload/lifecycle.
 4. Shader model 3.0 (`vs_3_0`/`ps_3_0`): unlit shader is 3.0 by default (`gmodshaders_shader_model`, 30 or 20), engine accepts it; with 30 selected no 2.0 shader is loaded, so lit materials draw unlit and take no flashlight pass until their 3.0 port; the port waits on the stock `i0` light-count mechanism is understood (`reverse-engineering/shader-model-3.md`); earlier note: everything generated so far is `vs_2_0`/`ps_2_0`. Check which models the stock `.vcs` files use, whether the engine accepts a 3.0 token from our `.vcs` files, and whether it is needed for local lights (more instructions and constants, dynamic flow control). Do this once the 2.0 lighting is accurate, or earlier if local lights do not fit in 2.0.
+
+## Shader model 3.0 status (2026-12-19)
+
+- Default `gmodshaders_shader_model 30` (20 = old 2.0 path; no 2.0 file is loaded under 30).
+- 3.0 unlit works in game.
+- 3.0 lit (`rep i0` loop) and flashlight shaders are written and pushed (fd6ccfe), but **not yet run in game**.
+- The debug ladder is 2.0-only.
+- Next: test 3.0 lit/flashlight in game (more than 2 lights, spot).
+- Not done: flashlight shadows (depth texture) and alpha-to-coverage.
+
+## Plans
+
+- Replicate water with this module.
+- Waterleveler may use it optionally (not discussed in the Waterleveler chat).
