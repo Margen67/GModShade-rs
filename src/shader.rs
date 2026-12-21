@@ -586,7 +586,7 @@ extern "C" fn draw_elements(
         // `params` is this material's parameter array.
         unsafe {
             if flashlight && lit {
-                flashlight_draw(api, params);
+                flashlight_draw(api, params, &settings);
             } else if flashlight {
                 // A material that is not lit takes no light: finish the pass without drawing.
                 crate::api::draw_snapshot(false);
@@ -661,7 +661,12 @@ unsafe fn flashlight_snapshot(
         crate::api::apply_flashlight_state(shadow);
         for sampler in 0..2 {
             crate::api::enable_texture(shadow, sampler, true);
-            crate::api::enable_srgb(shadow, sampler, true);
+            if sampler == 0 && settings.skip_cookie_srgb {
+                // The cookie stays linear; the colour write is still converted.
+                crate::api::enable_srgb(shadow, 1, true);
+            } else {
+                crate::api::enable_srgb(shadow, sampler, true);
+            }
         }
         crate::api::vertex_format(
             shadow,
@@ -734,7 +739,11 @@ unsafe fn lit_draw(
 /// # Safety
 ///
 /// As [`lit_draw`].
-unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
+unsafe fn flashlight_draw(
+    api: *const c_void,
+    params: Vars,
+    settings: &crate::settings::Settings,
+) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static LOGGED: AtomicU32 = AtomicU32::new(0);
     // SAFETY: forwarded contract.
@@ -780,7 +789,11 @@ unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
         crate::api::set_pixel_shader_constant(
             api,
             crate::shader_files::FLASHLIGHT_COLOR_CONSTANT.cast_signed(),
-            &light.color_register(),
+            &{
+                let [red, green, blue, alpha] = light.color_register();
+                let scale = settings.flashlight_scale;
+                [red * scale, green * scale, blue * scale, alpha]
+            },
         );
         crate::api::bind_texture_object(0, light.texture as *const c_void, light.frame);
         crate::api::bind_texture(params.cast(), 1, BASE_TEXTURE_PARAM, -1);

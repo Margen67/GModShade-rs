@@ -28,7 +28,7 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 - Default `gmodshaders_shader_model 30` (20 = old 2.0 path; no 2.0 file is loaded under 30).
 - 3.0 unlit works in game.
-- 3.0 lit (`rep i0` loop) and flashlight shaders are written and pushed (fd6ccfe), but **not yet run in game**.
+- 3.0 lit (`rep i0` loop) and flashlight shaders are written and pushed (fd6ccfe). In game (2026-12-20) the 3.0 flashlight pass runs and lights, but the flashlight is dimmer than it should be on `test_lit`; the user reports this is not a regression from the 3.0 port (the 2.0 path is dim too). Cause not found: suspects are the stock colour scale at PS c28 (we pass the colour unscaled) and the sRGB read of the cookie. Debug switches `gmodshaders_flashlight_scale` and `gmodshaders_skip_cookie_srgb` (pushed, untested) are there to find which.
 - The debug ladder is 2.0-only.
 - Next: test 3.0 lit/flashlight in game (more than 2 lights, spot).
 - Not done: flashlight shadows (depth texture) and alpha-to-coverage.

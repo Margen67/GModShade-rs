@@ -143,6 +143,10 @@ if CLIENT then
     local settings = {
         light_scale = CreateClientConVar("gmodshaders_light_scale", "1", true, false,
             "Multiplier on the lit shader's lighting"),
+        flashlight_scale = CreateClientConVar("gmodshaders_flashlight_scale", "1", true, false,
+            "Multiplier on the flashlight colour in the flashlight pass"),
+        skip_cookie_srgb = CreateClientConVar("gmodshaders_skip_cookie_srgb", "0", true, false,
+            "1: read the flashlight cookie as linear, not sRGB (reload materials)"),
         skip_srgb = CreateClientConVar("gmodshaders_skip_srgb", "0", true, false,
             "1: no sRGB read/write on lit materials (reload materials)"),
         skip_vertex_lit = CreateClientConVar("gmodshaders_skip_vertex_lit", "0", true, false,

@@ -22,8 +22,13 @@ pub const FILE_NAME: &str = "gmodshade-rs_settings.txt";
 pub struct Settings {
     /// Multiplier on the lighting in the lit pixel shader (`gmodshaders_light_scale`).
     pub light_scale: f32,
+    /// Multiplier on the flashlight colour in the flashlight pixel shader
+    /// (`gmodshaders_flashlight_scale`).
+    pub flashlight_scale: f32,
     /// Do not turn on sRGB read and write for the lit shaders (`gmodshaders_skip_srgb`).
     pub skip_srgb: bool,
+    /// Do not read the flashlight cookie (sampler 0) as sRGB (`gmodshaders_skip_cookie_srgb`).
+    pub skip_cookie_srgb: bool,
     /// Do not mark lit materials as vertex lit (`gmodshaders_skip_vertex_lit`).
     pub skip_vertex_lit: bool,
     /// Do not commit the ambient cube (`gmodshaders_skip_ambient_cube`).
@@ -48,7 +53,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             light_scale: 1.0,
+            flashlight_scale: 1.0,
             skip_srgb: false,
+            skip_cookie_srgb: false,
             skip_vertex_lit: false,
             skip_ambient_cube: false,
             skip_reset: false,
@@ -84,7 +91,14 @@ impl Settings {
                         settings.light_scale = scale;
                     }
                 }
+                "flashlight_scale" => {
+                    if let Some(scale) = value.parse::<f32>().ok().filter(|scale| scale.is_finite())
+                    {
+                        settings.flashlight_scale = scale;
+                    }
+                }
                 "skip_srgb" => settings.skip_srgb = flag(value),
+                "skip_cookie_srgb" => settings.skip_cookie_srgb = flag(value),
                 "skip_vertex_lit" => settings.skip_vertex_lit = flag(value),
                 "skip_ambient_cube" => settings.skip_ambient_cube = flag(value),
                 "skip_reset" => settings.skip_reset = flag(value),
@@ -115,8 +129,17 @@ impl Settings {
         if self.light_scale != default.light_scale {
             out.push(format!("light_scale={}", self.light_scale));
         }
+        #[allow(clippy::float_cmp)] // the default is written, not computed
+        if self.flashlight_scale != default.flashlight_scale {
+            out.push(format!("flashlight_scale={}", self.flashlight_scale));
+        }
         for (name, value, default) in [
             ("skip_srgb", self.skip_srgb, default.skip_srgb),
+            (
+                "skip_cookie_srgb",
+                self.skip_cookie_srgb,
+                default.skip_cookie_srgb,
+            ),
             (
                 "skip_vertex_lit",
                 self.skip_vertex_lit,
@@ -189,13 +212,16 @@ mod tests {
     #[test]
     fn every_switch_is_read() {
         let text = "debug_materials=1\nlight_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
-                    skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\nshader_model=20\n";
+                    skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\nshader_model=20\n\
+                    flashlight_scale=4\nskip_cookie_srgb=1\n";
         let settings = Settings::parse(text);
         assert_eq!(
             settings,
             Settings {
                 light_scale: 2.5,
+                flashlight_scale: 4.0,
                 skip_srgb: true,
+                skip_cookie_srgb: true,
                 skip_vertex_lit: true,
                 skip_ambient_cube: true,
                 skip_reset: false,
@@ -210,7 +236,9 @@ mod tests {
             settings.non_default(),
             [
                 "light_scale=2.5",
+                "flashlight_scale=4",
                 "skip_srgb=1",
+                "skip_cookie_srgb=1",
                 "skip_vertex_lit=1",
                 "skip_ambient_cube=1",
                 "lit_vs_test=1",
