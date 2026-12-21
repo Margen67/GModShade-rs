@@ -129,11 +129,11 @@ pub(crate) fn set_hardware_config(config: *mut c_void) {
 /// boost query is true. The stock pixel shaders also multiply their result by the tone mapping
 /// scale in register c30, which our pixel shaders do themselves.
 pub(crate) fn stock_flashlight_color_scale() -> Option<f32> {
+    type QueryFn = unsafe extern "C" fn(*const c_void) -> bool;
     let config = HARDWARE_CONFIG.load(Ordering::Acquire);
     if config.is_null() {
         return None;
     }
-    type QueryFn = unsafe extern "C" fn(*const c_void) -> bool;
     // SAFETY: the engine's hardware configuration; both slots are `bool f(this)` (see the
     // constants' evidence).
     let (base, boost) = unsafe {
