@@ -33,3 +33,4 @@ Rust module for native custom material shaders in Garry's Mod (win64 dev branch)
 - Never invent signatures, offsets, or vtable indices.
 - Give in-game test steps for anything that needs testing.
 - Log any debug variable changed from its default.
+- If a file is needed and not provided, stop and ask for it. Never assume what is in a file you don't have.
