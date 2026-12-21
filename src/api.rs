@@ -96,6 +96,63 @@ const VAR_INT_OFFSET: usize = 0x10;
 /// The `ShaderSystem002` interface the engine hands to `Connect`.
 static SHADER_SYSTEM: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
+/// The `MaterialSystemHardwareConfig012` interface the engine hands to `Connect`.
+static HARDWARE_CONFIG: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// `IMaterialSystemHardwareConfig` slot the stock flashlight colour code calls first: a `bool`
+/// that selects the base scale (0.25 when true, 2.0 when false). Evidence: `stdshader_dx9.dll`
+/// RVA 0x556d5 calls `[vtable + 0x228]` and tests `al`; the implementation in `shaderapidx9.dll`
+/// (`CHardwareConfig` RTTI, slot 69, RVA 0x4990) returns the byte at `this + 0x8a8`. What the
+/// byte means is not known, so the slot is named for its use only.
+const HARDWARE_FLASHLIGHT_BASE_SCALE_QUERY: usize = 69;
+/// `IMaterialSystemHardwareConfig` slot the stock flashlight colour code calls second: a `bool`
+/// that multiplies the scale by 2.5 when true. Evidence: `stdshader_dx9.dll` RVA 0x556f1 calls
+/// `[vtable + 0x1f8]` and multiplies by 2.5 when `al` is set; `shaderapidx9.dll` slot 63
+/// (RVA 0x5790) returns true only when a console variable read through a global reads 0 and a
+/// signed byte at `this + 0x5c0` is negative. Named for its use only.
+const HARDWARE_FLASHLIGHT_BOOST_QUERY: usize = 63;
+/// The stock flashlight colour scale when the base query is true, and the other two numbers of
+/// the stock code (`stdshader_dx9.dll` constants at RVA 0x956f0, 0x95700 and 0x95704).
+const FLASHLIGHT_SCALE_BASE: f32 = 0.25;
+const FLASHLIGHT_SCALE_FALLBACK: f32 = 2.0;
+const FLASHLIGHT_SCALE_BOOST: f32 = 2.5;
+
+/// Remembers the engine's `IMaterialSystemHardwareConfig`.
+pub(crate) fn set_hardware_config(config: *mut c_void) {
+    HARDWARE_CONFIG.store(config, Ordering::Release);
+}
+
+/// The scale the stock shaders apply to the flashlight colour before they upload it as
+/// `cFlashlightColor`, or `None` when the engine gave no hardware configuration.
+///
+/// This is the stock formula: 0.25, or 2.0 when the base query is false, times 2.5 when the
+/// boost query is true. The stock pixel shaders also multiply their result by the tone mapping
+/// scale in register c30, which our pixel shaders do themselves.
+pub(crate) fn stock_flashlight_color_scale() -> Option<f32> {
+    let config = HARDWARE_CONFIG.load(Ordering::Acquire);
+    if config.is_null() {
+        return None;
+    }
+    type QueryFn = unsafe extern "C" fn(*const c_void) -> bool;
+    // SAFETY: the engine's hardware configuration; both slots are `bool f(this)` (see the
+    // constants' evidence).
+    let (base, boost) = unsafe {
+        let base: QueryFn = method(config, HARDWARE_FLASHLIGHT_BASE_SCALE_QUERY);
+        let boost: QueryFn = method(config, HARDWARE_FLASHLIGHT_BOOST_QUERY);
+        (base(config), boost(config))
+    };
+    let scale = if base {
+        FLASHLIGHT_SCALE_BASE
+    } else {
+        FLASHLIGHT_SCALE_FALLBACK
+    };
+    Some(if boost {
+        scale * FLASHLIGHT_SCALE_BOOST
+    } else {
+        scale
+    })
+}
+
 /// Remembers the engine's `IShaderSystem`.
 pub(crate) fn set_shader_system(system: *mut c_void) {
     SHADER_SYSTEM.store(system, Ordering::Release);

@@ -75,6 +75,7 @@ mod asm {
     pub(super) const TEMP: u32 = 0;
     pub(super) const INPUT: u32 = 1;
     pub(super) const CONST: u32 = 2;
+    #[cfg(test)]
     pub(super) const TEXTURE: u32 = 3;
     pub(super) const TEXCOORD_OUT: u32 = 6;
     pub(super) const PIXEL_OUT: u32 = 8;
@@ -443,6 +444,10 @@ fn push_light_sum(t: &mut Vec<u32>, b: u32) {
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
 /// Register 1 of the scaled pixel shader: the light scale, set from the module on every draw.
 const LIGHT_SCALE_CONSTANT: u32 = 1;
+/// Pixel shader constant that holds the engine's tone mapping scale in `x` (`cLightScale` in
+/// the stock shaders). The engine uploads it whenever the scale changes (1.0 without HDR); the
+/// stock lit and flashlight pixel shaders multiply their colour by it.
+const TONE_MAPPING_SCALE_CONSTANT: u32 = 30;
 
 /// `vs_3_0` copy of [`TEST_VERTEX_TOKENS`]. Shader model 3.0 declares its outputs too, and
 /// writes them through output registers (type 6) instead of the 2.0 position/texcoord ones.
@@ -736,6 +741,10 @@ fn lit_pixel_tokens_30() -> Vec<u32> {
         dst(TEMP, 0, 7),
         src(TEMP, 0),
         src_c(CONST, LIGHT_SCALE_CONSTANT, 0),
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src_c(CONST, TONE_MAPPING_SCALE_CONSTANT, 0),
         op(MOV, 2),
         dst(PIXEL_OUT, 0, 0xF),
         src(TEMP, 0),
@@ -811,31 +820,24 @@ fn flashlight_vertex_tokens_30() -> Vec<u32> {
 /// `ps_3_0` of the flashlight pass: the same maths, with the interpolants declared by their
 /// semantic and read from input registers.
 fn flashlight_pixel_tokens_30() -> Vec<u32> {
-    flashlight_pixel_model(true)
+    flashlight_pixel_model()
 }
 
 /// Builds the flashlight pixel shader for shader model 2.0 or 3.0. The two differ in how the
 /// interpolants arrive (texture registers `t#` against declared input registers `v#`); the
 /// lighting maths does not depend on the model.
-fn flashlight_pixel_model(sm3: bool) -> Vec<u32> {
-    use asm::{CONST, DEF, DP3, INPUT, MAX, NRM, TEMP, TEXLD, TEXTURE, dst, op, src, src_c};
+fn flashlight_pixel_model() -> Vec<u32> {
+    use asm::{CONST, DEF, DP3, INPUT, MAX, NRM, TEMP, TEXLD, dst, op, src, src_c};
     // Sampler 0 is the flashlight cookie, sampler 1 the base texture.
     let sampler = |n: u32| 0xA00F_0800 | n;
     let sampler_source = |n: u32| 0xA0E4_0800 | n;
-    let tex = if sm3 { INPUT } else { TEXTURE };
-    // texcoord n arrives with `mask` components in 2.0 and as a full register in 3.0
-    let declare = |n: u32, mask: u32| {
-        if sm3 {
-            [op(0x1F, 2), 0x8000_0005 | (n << 16), dst(INPUT, n, 0xF)]
-        } else {
-            [op(0x1F, 2), 0x8000_0000, dst(TEXTURE, n, mask)]
-        }
-    };
-    let mut t = vec![if sm3 { 0xFFFF_0300 } else { 0xFFFF_0200 }];
-    t.extend(declare(0, 3));
-    t.extend(declare(1, 0xF));
-    t.extend(declare(2, 7));
-    t.extend(declare(3, 7));
+    let tex = INPUT;
+    // texcoord n arrives as a full register
+    let declare = |n: u32| [op(0x1F, 2), 0x8000_0005 | (n << 16), dst(INPUT, n, 0xF)];
+    let mut t = vec![0xFFFF_0300];
+    for n in 0..4 {
+        t.extend(declare(n));
+    }
     t.extend([
         op(0x1F, 2),
         0x9000_0000,
@@ -994,6 +996,11 @@ fn flashlight_output_tokens() -> Vec<u32> {
         dst(TEMP, 0, 7),
         src(TEMP, 0),
         src(TEMP, 1),
+        // the stock shaders end with the tone mapping scale
+        op(MUL, 3),
+        dst(TEMP, 0, 7),
+        src(TEMP, 0),
+        src_c(CONST, TONE_MAPPING_SCALE_CONSTANT, 0),
         op(MOV, 2),
         dst(PIXEL_OUT, 0, 0xF),
         src(TEMP, 0),

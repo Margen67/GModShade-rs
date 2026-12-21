@@ -270,3 +270,25 @@ Each point was read from the game's DLLs first (static analysis) and then confir
   compression flag the normal is a packed `UBYTE4`, decoded in the shader (see the packing notes
   above).
 
+
+## Tone mapping scale (c30) and the flashlight colour scale
+
+Static analysis only (`shaderapidx9.dll`, `stdshader_dx9.dll`, the shipped `.vcs` files); not yet
+tested in game. RVAs are for the build analysed.
+
+- The stock `vertexlit_and_unlit_generic_ps30` flashlight pixel shader (constant table: `cFlashlightColor`
+  c28, `cLightScale` c30, `g_DiffuseModulation` c1, `g_FlashlightAttenuationFactors` c22) ends with
+  `result = base * lighting * c30.x`, then the fog blend. The lit shaders multiply by `cLightScale` too.
+- `shaderapidx9.dll` RVA 0x20350 is the tone mapping scale setter. It asks the hardware config for the
+  HDR type (slot 54, which returns `this+0x560` when a capability byte and the DX support level (>= 90) allow it, else 0)
+  and uploads pixel constant 30 as `(scale.x, scale.y, scale.z, w)`: for HDR type 0 `x` is 1.0; for 1 and 2 it is the
+  engine's tone mapping scale (type 1 also stores 16.0 in a second member). So c30.x follows `mat_hdr_level`.
+  Constants stay uploaded between draws, so our pixel shaders read c30.x directly.
+- The stock flashlight colour setter (inlined in `stdshader_dx9.dll`, RVA 0x55656 to 0x5574e) uploads
+  `cFlashlightColor` (register 28) as `state.color * s` with `w` = the no-lambert flag, where `s` starts at 0.25,
+  becomes 2.0 when `IMaterialSystemHardwareConfig` slot 69 (`+0x228`) returns false, and is multiplied by 2.5
+  when slot 63 (`+0x1f8`) returns true. `MaterialSystemHardwareConfig012` is fetched from the factory in `Connect`.
+  We call the same two slots and use the same arithmetic. In the user's default setup 2.0 * 2.5 = 5
+  matched the stock look when tried by hand (`gmodshaders_flashlight_scale 5`, before this change).
+- What the two booleans mean is unknown: slot 69 returns the byte at `this+0x8a8`; slot 63 is true when a console
+  variable read through a global is 0 and a signed byte at `this+0x5c0` is negative.

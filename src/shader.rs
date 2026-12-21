@@ -707,7 +707,10 @@ unsafe fn flashlight_draw(api: *const c_void, params: Vars, settings: &crate::se
             crate::shader_files::FLASHLIGHT_COLOR_CONSTANT.cast_signed(),
             &{
                 let [red, green, blue, alpha] = light.color_register();
-                let scale = settings.flashlight_scale;
+                // The stock shaders scale the colour before uploading it (see
+                // `stock_flashlight_color_scale`); `gmodshaders_flashlight_scale` multiplies on top.
+                let scale = crate::api::stock_flashlight_color_scale().unwrap_or(1.0)
+                    * settings.flashlight_scale;
                 [red * scale, green * scale, blue * scale, alpha]
             },
         );

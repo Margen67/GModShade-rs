@@ -62,7 +62,7 @@ needed**; if not, change level or `retry`). The module logs `debug variables: no
 | --- | --- | --- |
 | `gmodshaders_light_scale` | `1` | multiplier on the lit shader's lighting, live |
 | `gmodshaders_skip_ambient_cube` | `0` | do not upload the ambient cube, live |
-| `gmodshaders_flashlight_scale` | `1` | multiplier on the flashlight colour in the flashlight pass, live |
+| `gmodshaders_flashlight_scale` | `1` | extra multiplier on the flashlight colour on top of the stock scale; 1 follows the stock shaders, live |
 | `gmodshaders_skip_cookie_srgb` | `0` | read the flashlight cookie as linear, not sRGB, *reload* |
 | `gmodshaders_skip_srgb` | `0` | no sRGB read/write on lit materials, *reload* |
 | `gmodshaders_skip_vertex_lit` | `0` | do not mark lit materials vertex lit, *reload* |

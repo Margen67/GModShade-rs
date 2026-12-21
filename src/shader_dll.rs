@@ -64,6 +64,19 @@ extern "C" fn connect(
         return false;
     }
     crate::api::set_shader_system(system);
+    // SAFETY: valid NUL-terminated name; a null return-code pointer is allowed.
+    let hardware = unsafe {
+        factory(
+            c"MaterialSystemHardwareConfig012".as_ptr(),
+            std::ptr::null_mut(),
+        )
+    };
+    if hardware.is_null() {
+        crate::log::info(
+            "the engine has no MaterialSystemHardwareConfig012; the flashlight colour is not scaled like the stock shaders",
+        );
+    }
+    crate::api::set_hardware_config(hardware);
     true
 }
 

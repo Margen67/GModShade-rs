@@ -22,7 +22,7 @@ pub const FILE_NAME: &str = "gmodshade-rs_settings.txt";
 pub struct Settings {
     /// Multiplier on the lighting in the lit pixel shader (`gmodshaders_light_scale`).
     pub light_scale: f32,
-    /// Multiplier on the flashlight colour in the flashlight pixel shader
+    /// Extra multiplier on the flashlight colour, on top of the stock scale
     /// (`gmodshaders_flashlight_scale`).
     pub flashlight_scale: f32,
     /// Do not turn on sRGB read and write for the lit shaders (`gmodshaders_skip_srgb`).
