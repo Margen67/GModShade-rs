@@ -33,20 +33,11 @@ pub struct Settings {
     pub skip_vertex_lit: bool,
     /// Do not commit the ambient cube (`gmodshaders_skip_ambient_cube`).
     pub skip_ambient_cube: bool,
-    /// Do not reset the snapshot state first (`gmodshaders_skip_reset`).
-    pub skip_reset: bool,
     /// Override of the vertex format flags (`gmodshaders_vertex_format`, hexadecimal).
     pub vertex_format: Option<i32>,
-    /// Use the test vertex shader for lit materials (`gmodshaders_lit_vs_test`).
-    pub lit_vs_test: bool,
-    /// Use the test pixel shader for lit materials (`gmodshaders_lit_ps_test`).
-    pub lit_ps_test: bool,
-    /// Enable the lighting debugging materials, `$gmodshade_lit` 2 to 19, 21 and 22
+    /// Enable the light-count diagnostic material, `$gmodshade_lit` 23
     /// (`gmodshaders_debug_materials`).
     pub debug_materials: bool,
-    /// Shader model of the unlit test shader: 30 (default, `vs_3_0`/`ps_3_0`) or 20
-    /// (`gmodshaders_shader_model`).
-    pub shader_model: u32,
 }
 
 impl Default for Settings {
@@ -58,12 +49,8 @@ impl Default for Settings {
             skip_cookie_srgb: false,
             skip_vertex_lit: false,
             skip_ambient_cube: false,
-            skip_reset: false,
             vertex_format: None,
-            lit_vs_test: false,
-            lit_ps_test: false,
             debug_materials: false,
-            shader_model: 30,
         }
     }
 }
@@ -101,19 +88,11 @@ impl Settings {
                 "skip_cookie_srgb" => settings.skip_cookie_srgb = flag(value),
                 "skip_vertex_lit" => settings.skip_vertex_lit = flag(value),
                 "skip_ambient_cube" => settings.skip_ambient_cube = flag(value),
-                "skip_reset" => settings.skip_reset = flag(value),
                 "vertex_format" => {
                     settings.vertex_format =
                         i32::from_str_radix(value.trim_start_matches("0x"), 16).ok();
                 }
-                "lit_vs_test" => settings.lit_vs_test = flag(value),
-                "lit_ps_test" => settings.lit_ps_test = flag(value),
                 "debug_materials" => settings.debug_materials = flag(value),
-                "shader_model" => {
-                    if let Ok(model @ (20 | 30)) = value.parse::<u32>() {
-                        settings.shader_model = model;
-                    }
-                }
                 _ => {}
             }
         }
@@ -150,9 +129,6 @@ impl Settings {
                 self.skip_ambient_cube,
                 default.skip_ambient_cube,
             ),
-            ("skip_reset", self.skip_reset, default.skip_reset),
-            ("lit_vs_test", self.lit_vs_test, default.lit_vs_test),
-            ("lit_ps_test", self.lit_ps_test, default.lit_ps_test),
             (
                 "debug_materials",
                 self.debug_materials,
@@ -163,9 +139,6 @@ impl Settings {
                 out.push(format!("{name}={}", u8::from(value)));
             }
         }
-        if self.shader_model != default.shader_model {
-            out.push(format!("shader_model={}", self.shader_model));
-        }
         if let Some(format) = self.vertex_format {
             out.push(format!("vertex_format={format:#x}"));
         }
@@ -173,16 +146,16 @@ impl Settings {
     }
 }
 
-/// The lighting level a material is drawn with.
+/// The lighting level a material is drawn with: 0 unlit, 20 lit, and 23 (the light-count
+/// diagnostic) only with `gmodshaders_debug_materials` on.
 ///
-/// `$gmodshade_lit` 1 is the stock-structure lit shader (level 20), and the debugging ladder (2 to 19, 21 to 23) falls back to it unless
-/// `gmodshaders_debug_materials` is on.
+/// `$gmodshade_lit` 1 and every other non-zero value is the lit shader (level 20).
 #[must_use]
 pub const fn effective_level(raw: i32, debug_materials: bool) -> i32 {
     match raw {
-        1 => 20,
-        2..=19 | 21 | 22 | 23 if !debug_materials => 20,
-        other => other,
+        0 => 0,
+        23 if debug_materials => 23,
+        _ => 20,
     }
 }
 
@@ -212,7 +185,7 @@ mod tests {
     #[test]
     fn every_switch_is_read() {
         let text = "debug_materials=1\nlight_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
-                    skip_reset=0\nvertex_format=0x403\nlit_vs_test=1\nlit_ps_test=1\nshader_model=20\n\
+                    vertex_format=0x403\n\
                     flashlight_scale=4\nskip_cookie_srgb=1\n";
         let settings = Settings::parse(text);
         assert_eq!(
@@ -224,12 +197,8 @@ mod tests {
                 skip_cookie_srgb: true,
                 skip_vertex_lit: true,
                 skip_ambient_cube: true,
-                skip_reset: false,
                 vertex_format: Some(0x403),
-                lit_vs_test: true,
-                lit_ps_test: true,
                 debug_materials: true,
-                shader_model: 20,
             }
         );
         assert_eq!(
@@ -241,27 +210,22 @@ mod tests {
                 "skip_cookie_srgb=1",
                 "skip_vertex_lit=1",
                 "skip_ambient_cube=1",
-                "lit_vs_test=1",
-                "lit_ps_test=1",
                 "debug_materials=1",
-                "shader_model=20",
                 "vertex_format=0x403"
             ]
         );
     }
 
     #[test]
-    fn the_debugging_ladder_needs_its_variable() {
-        for raw in [0, 20] {
-            assert_eq!(effective_level(raw, false), raw);
-            assert_eq!(effective_level(raw, true), raw);
-        }
-        assert_eq!(effective_level(1, false), 20);
-        assert_eq!(effective_level(1, true), 20);
-        for raw in (2..=19).chain([21, 22]) {
+    fn the_diagnostic_level_needs_its_variable() {
+        assert_eq!(effective_level(0, false), 0);
+        assert_eq!(effective_level(0, true), 0);
+        for raw in [1, 2, 20, 22] {
             assert_eq!(effective_level(raw, false), 20);
-            assert_eq!(effective_level(raw, true), raw);
+            assert_eq!(effective_level(raw, true), 20);
         }
+        assert_eq!(effective_level(23, false), 20);
+        assert_eq!(effective_level(23, true), 23);
     }
 
     #[test]

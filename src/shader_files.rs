@@ -10,52 +10,6 @@
 
 use crate::vcs::{DynamicCombo, ShaderFile, StaticCombo, WriteError};
 
-/// Name of the test vertex shader (the file is `shaders/fxc/<name>.vcs`).
-pub const TEST_VERTEX_SHADER: &str = "gmodshade_test_vs20";
-/// Name of the test pixel shader.
-pub const TEST_PIXEL_SHADER: &str = "gmodshade_test_ps20";
-/// Name of the lit vertex shader.
-pub const LIT_VERTEX_SHADER: &str = "gmodshade_lit_vs20";
-/// Names of the debugging ladder of lit vertex shaders, stage 1 to 4 (the full shader is
-/// [`LIT_VERTEX_SHADER`]); each stage computes a little more, to find what Direct3D rejects.
-pub const LIT_VERTEX_STAGES: [&str; 21] = [
-    "gmodshade_lit1_vs20",
-    "gmodshade_lit2_vs20",
-    "gmodshade_lit3_vs20",
-    "gmodshade_lit4_vs20",
-    "gmodshade_lit5_vs20",
-    "gmodshade_lit6_vs20",
-    "gmodshade_lit7_vs20",
-    "gmodshade_lit8_vs20",
-    "gmodshade_lit9_vs20",
-    "gmodshade_lit10_vs20",
-    "gmodshade_lit11_vs20",
-    "gmodshade_lit12_vs20",
-    "gmodshade_lit13_vs20",
-    "gmodshade_lit14_vs20",
-    "gmodshade_lit15_vs20",
-    "gmodshade_lit16_vs20",
-    "gmodshade_lit17_vs20",
-    "gmodshade_lit18_vs20",
-    "gmodshade_lit19_vs20",
-    "gmodshade_lit20_vs20",
-    "gmodshade_lit21_vs20",
-];
-/// The stage number of each entry of [`LIT_VERTEX_STAGES`].
-///
-/// This is the argument of `lit_vertex_tokens`. The `$gmodshade_lit` value that selects entry `i`
-/// is `i + 2` (so 1 is the full shader, 2 to 9 the ladder stages 1 to 8, and 10 to 17 the
-/// diagnostics 10 to 19). The array has the same length as [`LIT_VERTEX_STAGES`], by its type.
-pub const LIT_STAGE_NUMBERS: [u32; LIT_VERTEX_STAGES.len()] = [
-    1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-];
-/// Name of the lit pixel shader.
-pub const LIT_PIXEL_SHADER: &str = "gmodshade_lit_ps20";
-/// Name of the pixel shader that follows the stock structure: lighting from texture coordinate 1
-/// (not clamped like a colour), multiplied by the engine's `cLightScale` (`c30.x`), no gamma step.
-pub const LIT_SCALED_PIXEL_SHADER: &str = "gmodshade_lit_scaled_ps20";
-/// Name of the diagnostic pixel shader that shows `c30.xyz / 2` as the colour.
-pub const LIT_SCALE_SHOW_PIXEL_SHADER: &str = "gmodshade_lit_scaleshow_ps20";
 /// Name of the `vs_3_0` copy of the test vertex shader (the shader model 3.0 experiment).
 pub const TEST_VERTEX_SHADER_30: &str = "gmodshade_test_vs30";
 /// Name of the `ps_3_0` copy of the test pixel shader.
@@ -73,10 +27,6 @@ pub const LIT_PIXEL_SHADER_30: &str = "gmodshade_lit_scaled_ps30";
 pub const FLASHLIGHT_VERTEX_SHADER_30: &str = "gmodshade_flash_vs30";
 /// Name of the `ps_3_0` flashlight pass pixel shader.
 pub const FLASHLIGHT_PIXEL_SHADER_30: &str = "gmodshade_flash_ps30";
-/// Name of the flashlight pass vertex shader.
-pub const FLASHLIGHT_VERTEX_SHADER: &str = "gmodshade_flash_vs20";
-/// Name of the flashlight pass pixel shader.
-pub const FLASHLIGHT_PIXEL_SHADER: &str = "gmodshade_flash_ps20";
 
 /// Small encoder for the public D3D9 shader-token format, so the lit shaders read as assembly.
 mod asm {
@@ -126,8 +76,6 @@ mod asm {
     pub(super) const INPUT: u32 = 1;
     pub(super) const CONST: u32 = 2;
     pub(super) const TEXTURE: u32 = 3;
-    pub(super) const POSITION_OUT: u32 = 4;
-    pub(super) const COLOR_OUT: u32 = 5;
     pub(super) const TEXCOORD_OUT: u32 = 6;
     pub(super) const PIXEL_OUT: u32 = 8;
 }
@@ -138,51 +86,6 @@ const MODEL_MATRIX: u32 = 58;
 /// `cAmbientCubeX` (two registers: +X then -X, then Y, then Z; register 21 in the stock
 /// tables).
 const AMBIENT_CUBE: u32 = 21;
-
-/// The version token, the input declarations (position v0, normal v1, texcoord 0 v2) and the
-/// constants `c0` to `c2` for the normal decode, and the position and texcoord outputs shared by
-/// every lit vertex shader.
-fn vertex_prologue() -> Vec<u32> {
-    use asm::{CONST, DEF, INPUT, MOV, POSITION_OUT, TEXCOORD_OUT, dst, op, src};
-    // The register token of a `dcl` carries the write mask in the swizzle field.
-    let mut t = vec![
-        0xFFFE_0200,
-        // dcl_position v0, dcl_normal v1, dcl_texcoord0 v2
-        op(0x1F, 2),
-        0x8000_0000,
-        dst(INPUT, 0, 0xF),
-        op(0x1F, 2),
-        0x8000_0003,
-        dst(INPUT, 1, 0xF),
-        op(0x1F, 2),
-        0x8000_0005,
-        dst(INPUT, 2, 0xF),
-    ];
-    // `def` instructions come straight after the declarations, before any real instruction, as
-    // the shader compiler orders them.
-    // c0 = (0, 1, 0, 0), c1 = (-128, -64, 1/63, 1), c2 = (-2, 1, 0, 0), c20 = (0.0001, ...)
-    for (register, values) in [
-        (0, [0.0_f32, 1.0, 0.0, 0.0]),
-        (1, [-128.0, -64.0, 1.0 / 63.0, 1.0]),
-        (2, [-2.0, 1.0, 0.0, 0.0]),
-        (TINY, [0.0001, 0.0, 0.0, 0.0]),
-    ] {
-        t.extend([op(DEF, 5), dst(CONST, register, 0xF)]);
-        t.extend(values.map(f32::to_bits));
-    }
-    // oPos = v0 * (c4..c7)
-    for (row, mask) in [(4, 1), (5, 2), (6, 4), (7, 8)] {
-        t.extend([
-            op(9, 3),
-            dst(POSITION_OUT, 0, mask),
-            src(INPUT, 0),
-            src(CONST, row),
-        ]);
-    }
-    // oT0.xy = v2
-    t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 0, 3), src(INPUT, 2)]);
-    t
-}
 
 /// `vs_2_0`: position as in the test shader, texcoord 0 passed through, and the engine's
 /// ambient cube evaluated in the vertex normal's world-space direction, written to colour 0.
@@ -317,111 +220,6 @@ fn push_decode_normal(t: &mut Vec<u32>) {
     ]);
 }
 
-/// Ends a vertex shader that writes `source` to colour 0 (the debugging ladder's exits).
-fn finish_with(mut tokens: Vec<u32>, source: u32) -> Vec<u32> {
-    tokens.extend([
-        asm::op(asm::MOV, 2),
-        asm::dst(asm::COLOR_OUT, 0, 0xF),
-        source,
-        0x0000_FFFF,
-    ]);
-    tokens
-}
-
-/// Stages that show one input or constant register unmodified: 1 (c21, the ambient cube's first
-/// register), 7 (c27, the first light register), 8 (c22), 11 (the raw vertex normal v1) and 12 to
-/// 14 (c58..c60, the model matrix rows).
-fn raw_register_stage(stage: u32) -> Option<u32> {
-    use asm::{CONST, INPUT, src};
-    match stage {
-        1 => Some(src(CONST, AMBIENT_CUBE)),
-        7 => Some(src(CONST, 27)),
-        8 => Some(src(CONST, AMBIENT_CUBE + 1)),
-        11 => Some(src(INPUT, 1)),
-        12..=14 => Some(src(CONST, MODEL_MATRIX + stage - 12)),
-        _ => None,
-    }
-}
-
-fn lit_vertex_tokens(stage: u32, lights: u32) -> Vec<u32> {
-    use asm::{ADD, CONST, MOV, MUL, SLT, TEMP, dst, neg, op, src, src_c};
-    let mut t = vertex_prologue();
-    if let Some(source) = raw_register_stage(stage) {
-        return finish_with(t, source);
-    }
-    push_decode_normal(&mut t);
-    if stage == 15 {
-        // Diagnostic stage 15: the decoded model-space normal to colour 0.
-        return finish_with(t, src(TEMP, DECODED_NORMAL));
-    }
-    if stage == 18 {
-        // Diagnostic stage 18: only the first world-normal row (`dp3` of the decoded normal with
-        // c58), the other components zero.
-        t.extend([
-            op(asm::DP3, 3),
-            dst(TEMP, 0, 1),
-            src(TEMP, DECODED_NORMAL),
-            src(CONST, MODEL_MATRIX),
-            op(MOV, 2),
-            dst(TEMP, 0, 0xE),
-            src_c(CONST, 0, 0),
-        ]);
-        return finish_with(t, src(TEMP, 0));
-    }
-    push_world_normal(&mut t, stage == 10);
-    if stage == 19 {
-        // Diagnostic stage 19: all three rows, no normalisation.
-        t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
-        return finish_with(t, src(TEMP, 0));
-    }
-    // Complete r0 (w is unused) so that no instruction reads an unwritten component.
-    t.extend([op(MOV, 2), dst(TEMP, 0, 8), src_c(TEMP, 0, 0)]);
-    // `nrm` must not write the register it reads (the decode's `nrm` uses two registers and is
-    // accepted), so normalise into r7 and copy back.
-    t.extend([
-        op(asm::NRM, 2),
-        dst(TEMP, 7, 7),
-        src(TEMP, 0),
-        op(MOV, 2),
-        dst(TEMP, 0, 7),
-        src(TEMP, 7),
-    ]);
-    if stage == 2 {
-        // Ladder stage 2: the world normal to colour 0.
-        return finish_with(t, src(TEMP, 0));
-    }
-    // r1 = n * n
-    t.extend([op(MUL, 3), dst(TEMP, 1, 0xF), src(TEMP, 0), src(TEMP, 0)]);
-    if stage == 3 {
-        // Ladder stage 3: n * n to colour 0.
-        return finish_with(t, src(TEMP, 1));
-    }
-    // r2 = (n < 0) per component, using r2 = n + (-n) as zero (no `sub`: see `asm::neg`)
-    t.extend([
-        op(ADD, 3),
-        dst(TEMP, 2, 0xF),
-        src(TEMP, 0),
-        neg(src(TEMP, 0)),
-    ]);
-    if stage == 4 {
-        // Ladder stage 4: the zero vector from `sub` to colour 0.
-        return finish_with(t, src(TEMP, 2));
-    }
-    t.extend([op(SLT, 3), dst(TEMP, 2, 0xF), src(TEMP, 0), src(TEMP, 2)]);
-    if stage == 5 {
-        // Ladder stage 5: the "is negative" mask to colour 0.
-        return finish_with(t, src(TEMP, 2));
-    }
-    if stage == 22 {
-        // Diagnostic stage 22: the local lights only (no ambient cube).
-        t.extend([op(MOV, 2), dst(TEMP, 4, 0xF), src_c(CONST, 0, 0)]);
-    } else {
-        push_ambient_cube(&mut t, if stage == 6 { 1 } else { 3 });
-    }
-    push_lights(&mut t, lights);
-    finish_lit(t, stage)
-}
-
 /// r4 = sum over `axes` of `n_axis^2 * lerp(positive face, negative face, r2.axis)`: the ambient
 /// cube lighting, from r0 (world normal), r1 (n * n) and r2 (the "is negative" mask).
 fn push_ambient_cube(t: &mut Vec<u32>, axes: u32) {
@@ -466,27 +264,10 @@ const LIGHT_INFO: u32 = 27;
 /// Registers per light: colour and directional flag, direction and spot flag, position, spot
 /// parameters, attenuation.
 const LIGHT_STRIDE: u32 = 5;
-/// The most lights the lit shader evaluates (the stock `vs_2_0` variants stop at two).
-pub const MAX_LIGHTS: u32 = 2;
 /// The constant holding a tiny positive number, defined by the shader (for the spot `pow`).
 const TINY: u32 = 20;
 /// The constant holding the light array stride, for the `vs_3_0` loop counter.
 const LIGHT_STEP: u32 = 19;
-
-/// Adds `lights` local lights to r4, from the engine's light constants, using the same formula as
-/// the stock one-light variant (read from the shipped `.vcs`): point, spot and directional lights
-/// share it, selected by flags in the constants. Reads r0 (world normal) and writes r1 to r3 and
-/// r8 to r11. A vertex shader instruction may read only one constant register, so every step
-/// has at most one.
-fn push_lights(t: &mut Vec<u32>, lights: u32) {
-    if lights == 0 {
-        return;
-    }
-    push_world_position(t);
-    for light in 0..lights.min(MAX_LIGHTS) {
-        push_one_light(t, LIGHT_INFO + light * LIGHT_STRIDE);
-    }
-}
 
 /// r8 = the world position of the vertex (w = 1).
 fn push_world_position(t: &mut Vec<u32>) {
@@ -659,223 +440,9 @@ fn push_light_sum(t: &mut Vec<u32>, b: u32) {
     ]);
 }
 
-/// The end of the full shader: the lighting sum in r4 goes to the output (colour 0, or texture
-/// coordinate 1 for stages 20 and 21, as in the stock shader where it is not limited to 0..1).
-fn finish_lit(mut t: Vec<u32>, stage: u32) -> Vec<u32> {
-    use asm::{COLOR_OUT, MOV, TEMP, dst, op, src};
-    // oD0 = r4 (every component of every temporary has been written). Diagnostic stages 16
-    // and 17 run everything above but show the decoded model-space normal (r5) or the world
-    // normal (r0) instead, to tell an early exit apart from the decode itself.
-    let shown = match stage {
-        16 => DECODED_NORMAL,
-        17 => 0,
-        _ => 4,
-    };
-    // Stages 20 and 21 write the lighting to texture coordinate 1, as the stock shader does
-    // (its lighting is not limited to 0..1 like a colour output).
-    let output = if stage >= 20 {
-        dst(asm::TEXCOORD_OUT, 1, 0xF)
-    } else {
-        dst(COLOR_OUT, 0, 0xF)
-    };
-    t.extend([op(MOV, 2), output, src(TEMP, shown)]);
-    t.push(0x0000_FFFF);
-    t
-}
-
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
 /// Register 1 of the scaled pixel shader: the light scale, set from the module on every draw.
 const LIGHT_SCALE_CONSTANT: u32 = 1;
-
-/// Register 30: `cLightScale` for the engine's shaders (the scaled shader reads what the engine
-/// puts there); the gamma shader defines it itself as 1/2.2.
-const GAMMA_CONSTANT: u32 = 30;
-
-fn lit_pixel_tokens() -> Vec<u32> {
-    use asm::{CONST, DEF, INPUT, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src, src_c};
-    let mut t = vec![
-        0xFFFF_0200,
-        op(0x1F, 2),
-        0x8000_0000,
-        dst(INPUT, 0, 0xF),
-        op(0x1F, 2),
-        0x8000_0000,
-        dst(TEXTURE, 0, 3),
-        op(0x1F, 2),
-        0x9000_0000,
-        0xA00F_0800,
-        // def c30 = 1/2.2: the engine's lighting is linear, the texture is sampled as stored
-        // (gamma), so the lighting is gamma-encoded before it multiplies the texture.
-        op(DEF, 5),
-        dst(CONST, GAMMA_CONSTANT, 0xF),
-    ];
-    t.extend([1.0_f32 / 2.2; 4].map(f32::to_bits));
-    t.extend([
-        op(0x42, 3),
-        dst(TEMP, 0, 0xF),
-        src(TEXTURE, 0),
-        0xA0E4_0800,
-        op(MUL, 3),
-        dst(TEMP, 0, 0xF),
-        src(TEMP, 0),
-        src(CONST, 0),
-    ]);
-    // r1.xyz = pow(v0.xyz, 1/2.2), one component at a time (pow takes a replicated scalar)
-    for component in 0..3 {
-        t.extend([
-            op(0x20, 3),
-            dst(TEMP, 1, 1 << component),
-            src_c(INPUT, 0, component),
-            src_c(CONST, GAMMA_CONSTANT, 0),
-        ]);
-    }
-    t.extend([
-        op(MUL, 3),
-        dst(TEMP, 0, 7),
-        src(TEMP, 0),
-        src(TEMP, 1),
-        op(MOV, 2),
-        dst(PIXEL_OUT, 0, 0xF),
-        src(TEMP, 0),
-        0x0000_FFFF,
-    ]);
-    t
-}
-
-/// The pixel shader of the stock structure: `texture * tint * lighting(t1) * scale`, with the
-/// scale from register 1 (the stock shader reads the engine's `c30.x`, which is not set for us).
-fn lit_scaled_pixel_tokens() -> Vec<u32> {
-    use asm::{CONST, MOV, MUL, PIXEL_OUT, TEMP, TEXTURE, dst, op, src, src_c};
-    vec![
-        0xFFFF_0200,
-        op(0x1F, 2),
-        0x8000_0000,
-        dst(TEXTURE, 0, 3),
-        op(0x1F, 2),
-        0x8000_0000,
-        dst(TEXTURE, 1, 7),
-        op(0x1F, 2),
-        0x9000_0000,
-        0xA00F_0800,
-        op(0x42, 3),
-        dst(TEMP, 0, 0xF),
-        src(TEXTURE, 0),
-        0xA0E4_0800,
-        op(MUL, 3),
-        dst(TEMP, 0, 0xF),
-        src(TEMP, 0),
-        src(CONST, 0),
-        op(MUL, 3),
-        dst(TEMP, 0, 7),
-        src(TEMP, 0),
-        src(TEXTURE, 1),
-        op(MUL, 3),
-        dst(TEMP, 0, 7),
-        src(TEMP, 0),
-        src_c(CONST, LIGHT_SCALE_CONSTANT, 0),
-        op(MOV, 2),
-        dst(PIXEL_OUT, 0, 0xF),
-        src(TEMP, 0),
-        0x0000_FFFF,
-    ]
-}
-
-/// Diagnostic pixel shader: the engine's `c30` (`cLightScale`) halved, as the colour.
-fn lit_scale_show_pixel_tokens() -> Vec<u32> {
-    use asm::{CONST, DEF, MOV, MUL, PIXEL_OUT, TEMP, dst, op, src};
-    let mut t = vec![0xFFFF_0200, op(DEF, 5), dst(CONST, 31, 0xF)];
-    t.extend([0.5_f32, 0.5, 0.5, 1.0].map(f32::to_bits));
-    t.extend([
-        op(MOV, 2),
-        dst(TEMP, 1, 0xF),
-        src(CONST, 31),
-        op(MUL, 3),
-        dst(TEMP, 0, 7),
-        src(CONST, GAMMA_CONSTANT),
-        src(TEMP, 1),
-        op(MOV, 2),
-        dst(TEMP, 0, 8),
-        asm::src_c(CONST, 31, 3),
-        op(MOV, 2),
-        dst(PIXEL_OUT, 0, 0xF),
-        src(TEMP, 0),
-        0x0000_FFFF,
-    ]);
-    t
-}
-
-/// `vs_2_0`: transforms position by `c4..c7` (`cModelViewProj`, set by the engine) and passes
-/// texcoord 0 through.
-///
-/// ```text
-/// dcl_position v0
-/// dcl_texcoord0 v1
-/// dp4 oPos.x, v0, c4
-/// dp4 oPos.y, v0, c5
-/// dp4 oPos.z, v0, c6
-/// dp4 oPos.w, v0, c7
-/// mov oT0.xy, v1
-/// ```
-const TEST_VERTEX_TOKENS: [u32; 27] = [
-    0xFFFE_0200,
-    0x0200_001F,
-    0x8000_0000,
-    0x900F_0000,
-    0x0200_001F,
-    0x8000_0005,
-    0x900F_0001,
-    0x0300_0009,
-    0xC001_0000,
-    0x90E4_0000,
-    0xA0E4_0004,
-    0x0300_0009,
-    0xC002_0000,
-    0x90E4_0000,
-    0xA0E4_0005,
-    0x0300_0009,
-    0xC004_0000,
-    0x90E4_0000,
-    0xA0E4_0006,
-    0x0300_0009,
-    0xC008_0000,
-    0x90E4_0000,
-    0xA0E4_0007,
-    0x0200_0001,
-    0xE003_0000,
-    0x90E4_0001,
-    0x0000_FFFF,
-];
-
-/// `ps_2_0`: samples `s0` at texcoord 0 and multiplies by `c0` (`$color` and `$alpha`).
-///
-/// ```text
-/// dcl t0.xy
-/// dcl_2d s0
-/// texld r0, t0, s0
-/// mul r0, r0, c0
-/// mov oC0, r0
-/// ```
-const TEST_PIXEL_TOKENS: [u32; 19] = [
-    0xFFFF_0200,
-    0x0200_001F,
-    0x8000_0000,
-    0xB003_0000,
-    0x0200_001F,
-    0x9000_0000,
-    0xA00F_0800,
-    0x0300_0042,
-    0x800F_0000,
-    0xB0E4_0000,
-    0xA0E4_0800,
-    0x0300_0005,
-    0x800F_0000,
-    0x80E4_0000,
-    0xA0E4_0000,
-    0x0200_0001,
-    0x800F_0800,
-    0x80E4_0000,
-    0x0000_FFFF,
-];
 
 /// `vs_3_0` copy of [`TEST_VERTEX_TOKENS`]. Shader model 3.0 declares its outputs too, and
 /// writes them through output registers (type 6) instead of the 2.0 position/texcoord ones.
@@ -1187,46 +754,6 @@ pub const FLASHLIGHT_ATTENUATION_CONSTANT: u32 = 13;
 /// Pixel shader constant of the flashlight's colour (`cFlashlightColor` in the stock shaders).
 pub const FLASHLIGHT_COLOR_CONSTANT: u32 = 28;
 
-/// `vs_2_0` of the flashlight pass: position and texcoord 0 as the lit shader, the world-space
-/// normal in texcoord 2, the vector from the vertex to the light in texcoord 3 and the
-/// projective texture coordinates (world position times the world-to-texture matrix) in
-/// texcoord 1.
-fn flashlight_vertex_tokens() -> Vec<u32> {
-    use asm::{ADD, CONST, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, neg, op, src, src_c};
-    let mut t = vertex_prologue();
-    push_decode_normal(&mut t);
-    push_world_normal(&mut t, false);
-    t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 2, 7), src(TEMP, 0)]);
-    // r7 = world position (model matrix rows c58..c60 applied to v0, w = 1)
-    for row in 0..3 {
-        t.extend([
-            op(DP4, 3),
-            dst(TEMP, 7, 1 << row),
-            src(INPUT, 0),
-            src(CONST, MODEL_MATRIX + row),
-        ]);
-    }
-    t.extend([op(MOV, 2), dst(TEMP, 7, 8), src_c(CONST, 0, 1)]);
-    // oT3.xyz = light position - world position
-    t.extend([
-        op(ADD, 3),
-        dst(TEXCOORD_OUT, 3, 7),
-        src(CONST, FLASHLIGHT_VERTEX_CONSTANT),
-        neg(src(TEMP, 7)),
-    ]);
-    // oT1 = r7 * world-to-texture
-    for row in 0..4 {
-        t.extend([
-            op(DP4, 3),
-            dst(TEXCOORD_OUT, 1, 1 << row),
-            src(TEMP, 7),
-            src(CONST, FLASHLIGHT_VERTEX_CONSTANT + 1 + row),
-        ]);
-    }
-    t.push(0x0000_FFFF);
-    t
-}
-
 /// `vs_3_0` of the flashlight pass: the same outputs as the 2.0 shader, declared. Texture
 /// coordinate 0 is `o1`, the projective coordinates (1) `o2`, the normal (2) `o3` and the
 /// vector to the light (3) `o4`.
@@ -1279,13 +806,6 @@ fn flashlight_vertex_tokens_30() -> Vec<u32> {
     }
     t.push(0x0000_FFFF);
     t
-}
-
-/// `ps_2_0` of the flashlight pass: `texture * tint * (cookie * colour * N.L * attenuation)`,
-/// with the cookie sampled projectively and the contribution cut off behind the projector and
-/// beyond the far plane. The alpha is the texture's times the tint's, for alpha testing.
-fn flashlight_pixel_tokens() -> Vec<u32> {
-    flashlight_pixel_model(false)
 }
 
 /// `ps_3_0` of the flashlight pass: the same maths, with the interpolants declared by their
@@ -1485,27 +1005,6 @@ fn to_bytes(tokens: &[u32]) -> Vec<u8> {
     tokens.iter().flat_map(|t| t.to_le_bytes()).collect()
 }
 
-/// The file of one lit vertex stage. Stages 20 and 22 evaluate local lights and carry one dynamic
-/// combo per light count (0 to [`MAX_LIGHTS`]), chosen at draw time; the others have one.
-fn stage_file(stage: u32) -> ShaderFile {
-    if stage != 20 && stage != 22 {
-        return single(to_bytes(&lit_vertex_tokens(stage, 0)));
-    }
-    ShaderFile {
-        centroid_mask: 0,
-        source_crc: 0,
-        static_combos: vec![StaticCombo {
-            id: 0,
-            dynamic: (0..=MAX_LIGHTS)
-                .map(|lights| DynamicCombo {
-                    id: lights,
-                    bytecode: to_bytes(&lit_vertex_tokens(stage, lights)),
-                })
-                .collect(),
-        }],
-    }
-}
-
 fn single(bytecode: Vec<u8>) -> ShaderFile {
     ShaderFile {
         centroid_mask: 0,
@@ -1523,16 +1022,14 @@ fn single(bytecode: Vec<u8>) -> ShaderFile {
 ///
 /// Never in practice: the streams are small constants that always fit in a block.
 pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
-    let vertex = single(to_bytes(&TEST_VERTEX_TOKENS));
-    let pixel = single(to_bytes(&TEST_PIXEL_TOKENS));
-    let lit_vertex = single(to_bytes(&lit_vertex_tokens(9, 0)));
-    let lit_pixel = single(to_bytes(&lit_pixel_tokens()));
-    let mut files = vec![
-        (format!("{TEST_VERTEX_SHADER}.vcs"), vertex.to_bytes()?),
-        (format!("{TEST_PIXEL_SHADER}.vcs"), pixel.to_bytes()?),
+    Ok(vec![
         (
             format!("{TEST_VERTEX_SHADER_30}.vcs"),
             single(to_bytes(&test_vertex_tokens_30())).to_bytes()?,
+        ),
+        (
+            format!("{TEST_PIXEL_SHADER_30}.vcs"),
+            single(to_bytes(&TEST_PIXEL_TOKENS_30)).to_bytes()?,
         ),
         (
             format!("{COUNT_VERTEX_SHADER_30}.vcs"),
@@ -1558,33 +1055,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
             format!("{FLASHLIGHT_PIXEL_SHADER_30}.vcs"),
             single(to_bytes(&flashlight_pixel_tokens_30())).to_bytes()?,
         ),
-        (
-            format!("{TEST_PIXEL_SHADER_30}.vcs"),
-            single(to_bytes(&TEST_PIXEL_TOKENS_30)).to_bytes()?,
-        ),
-        (format!("{LIT_VERTEX_SHADER}.vcs"), lit_vertex.to_bytes()?),
-        (format!("{LIT_PIXEL_SHADER}.vcs"), lit_pixel.to_bytes()?),
-        (
-            format!("{LIT_SCALED_PIXEL_SHADER}.vcs"),
-            single(to_bytes(&lit_scaled_pixel_tokens())).to_bytes()?,
-        ),
-        (
-            format!("{LIT_SCALE_SHOW_PIXEL_SHADER}.vcs"),
-            single(to_bytes(&lit_scale_show_pixel_tokens())).to_bytes()?,
-        ),
-    ];
-    files.push((
-        format!("{FLASHLIGHT_VERTEX_SHADER}.vcs"),
-        single(to_bytes(&flashlight_vertex_tokens())).to_bytes()?,
-    ));
-    files.push((
-        format!("{FLASHLIGHT_PIXEL_SHADER}.vcs"),
-        single(to_bytes(&flashlight_pixel_tokens())).to_bytes()?,
-    ));
-    for (stage, name) in LIT_STAGE_NUMBERS.into_iter().zip(LIT_VERTEX_STAGES) {
-        files.push((format!("{name}.vcs"), stage_file(stage).to_bytes()?));
-    }
-    Ok(files)
+    ])
 }
 
 #[cfg(test)]
@@ -1618,10 +1089,8 @@ mod tests {
     /// known to work in game.
     #[test]
     fn encoder_matches_known_tokens() {
-        use super::asm::{
-            CONST, INPUT, PIXEL_OUT, POSITION_OUT, TEXCOORD_OUT, TEXTURE, dst, op, src,
-        };
-        assert_eq!(dst(POSITION_OUT, 0, 1), 0xC001_0000);
+        use super::asm::{CONST, INPUT, PIXEL_OUT, TEXCOORD_OUT, TEXTURE, dst, op, src};
+        assert_eq!(dst(4, 0, 1), 0xC001_0000);
         assert_eq!(dst(TEXCOORD_OUT, 0, 3), 0xE003_0000);
         assert_eq!(dst(INPUT, 0, 0xF), 0x900F_0000);
         assert_eq!(src(INPUT, 1), 0x90E4_0001);
@@ -1631,25 +1100,10 @@ mod tests {
         assert_eq!(op(9, 3), 0x0300_0009);
     }
 
-    /// Every named lit vertex shader must actually be generated (a missing one fails in game
-    /// with "Couldn't load vertex shader").
-    #[test]
-    fn every_named_shader_is_generated() {
-        let files = files().expect("shader files build");
-        for name in LIT_VERTEX_STAGES {
-            assert!(
-                files.iter().any(|(file, _)| *file == format!("{name}.vcs")),
-                "{name} is not generated"
-            );
-        }
-    }
-
     #[test]
     fn token_streams_are_well_formed() {
         let files = files().unwrap();
         for (name, expected) in [
-            (TEST_VERTEX_SHADER, 0xFFFE_0200),
-            (TEST_PIXEL_SHADER, 0xFFFF_0200),
             (TEST_VERTEX_SHADER_30, 0xFFFE_0300),
             (TEST_PIXEL_SHADER_30, 0xFFFF_0300),
             (FLASHLIGHT_VERTEX_SHADER_30, 0xFFFE_0300),
@@ -1658,12 +1112,6 @@ mod tests {
             (LIT_PIXEL_SHADER_30, 0xFFFF_0300),
             (COUNT_VERTEX_SHADER_30, 0xFFFE_0300),
             (COUNT_PIXEL_SHADER_30, 0xFFFF_0300),
-            (LIT_VERTEX_SHADER, 0xFFFE_0200),
-            (LIT_PIXEL_SHADER, 0xFFFF_0200),
-            (LIT_SCALED_PIXEL_SHADER, 0xFFFF_0200),
-            (LIT_SCALE_SHOW_PIXEL_SHADER, 0xFFFF_0200),
-            (FLASHLIGHT_VERTEX_SHADER, 0xFFFE_0200),
-            (FLASHLIGHT_PIXEL_SHADER, 0xFFFF_0200),
         ] {
             let bytes = &files.iter().find(|(n, _)| n.starts_with(name)).unwrap().1;
             let parsed = ShaderFile::from_bytes(bytes).unwrap();

@@ -25,7 +25,7 @@ if SERVER then
     local model = CreateConVar("gmodshaders_test_model", "models/hunter/blocks/cube05x05x05.mdl",
         FCVAR_ARCHIVE, "Model of the cubes gmodshaders_test spawns")
 
-    -- The lighting debugging ladder (test_lit_*) is only used with gmodshaders_debug_materials 1.
+    -- The light-count diagnostic (test_lit_count) is only used with gmodshaders_debug_materials 1.
     local function materialNames(debug)
         local seen, names = {}, {}
         for _, file_name in ipairs(file.Find("materials/gmodshade/*.vmt", "GAME")) do
@@ -153,18 +153,10 @@ if CLIENT then
             "1: do not mark lit materials vertex lit (reload materials)"),
         skip_ambient_cube = CreateClientConVar("gmodshaders_skip_ambient_cube", "0", true, false,
             "1: do not upload the ambient cube"),
-        skip_reset = CreateClientConVar("gmodshaders_skip_reset", "0", true, false,
-            "1: do not reset the snapshot state first (reload materials)"),
         vertex_format = CreateClientConVar("gmodshaders_vertex_format", "", true, false,
             "Hexadecimal vertex format override, empty for none (reload materials)"),
-        lit_vs_test = CreateClientConVar("gmodshaders_lit_vs_test", "0", true, false,
-            "1: lit materials use the test vertex shader (reload materials)"),
         debug_materials = CreateClientConVar("gmodshaders_debug_materials", "0", true, false,
-            "1: enable the lighting debugging materials (test_lit_*, reload materials)"),
-        shader_model = CreateClientConVar("gmodshaders_shader_model", "30", true, false,
-            "30 or 20: shader model of the unlit test shader (reload materials)"),
-        lit_ps_test = CreateClientConVar("gmodshaders_lit_ps_test", "0", true, false,
-            "1: lit materials use the test pixel shader (reload materials)"),
+            "1: enable the light-count diagnostic (test_lit_count, reload materials)"),
     }
 
     local function write()

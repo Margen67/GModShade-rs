@@ -20,16 +20,15 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 1. Material-flag state (`src/flag_state.rs`) is **confirmed in game** for `$ignorez`, `$nocull` and `$wireframe` (the other bits are implemented from the same routine but not exercised); `$color2` (VMT tint), `$additive`, `$translucent` blending and the entity's colour and alpha
    (`SetColor`, which the engine writes into `$color`/`$alpha` on props) are **confirmed in game**
    (`src/shader.rs`, blend table in `src/flag_state.rs`); `$alphatest` (state set from the flag and `$alphatestreference`, as the stock helper does) is implemented with test materials, confirmed in game (hard cut, references 0.1 and 0.9 cut differently, off is opaque; the test texture needed the EIGHTBITALPHA flag); more parameters are open.
-2. Lighting: props are done as above. Open: check spot/directional lights and the light count above two; then the other VMT parameters, skinning, world/lightmaps/displacements, decals. Flashlight: done and confirmed in game, without shadows (depth texture) as the open part. The lighting debugging ladder (`$gmodshade_lit` 2 to 22, the `test_lit_*` materials) can be removed once nothing needs it.
+2. Lighting: props are done as above. Open: check spot/directional lights and the light count above two; then the other VMT parameters, skinning, world/lightmaps/displacements, decals. Flashlight: done and confirmed in game, without shadows (depth texture) as the open part.
 3. Lua API, reload/lifecycle.
-4. Shader model 3.0 (`vs_3_0`/`ps_3_0`): unlit shader is 3.0 by default (`gmodshaders_shader_model`, 30 or 20), engine accepts it; with 30 selected no 2.0 shader is loaded, so lit materials draw unlit and take no flashlight pass until their 3.0 port; the port waits on the stock `i0` light-count mechanism is understood (`reverse-engineering/shader-model-3.md`); earlier note: everything generated so far is `vs_2_0`/`ps_2_0`. Check which models the stock `.vcs` files use, whether the engine accepts a 3.0 token from our `.vcs` files, and whether it is needed for local lights (more instructions and constants, dynamic flow control). Do this once the 2.0 lighting is accurate, or earlier if local lights do not fit in 2.0.
+4. Shader model 3.0 (`vs_3_0`/`ps_3_0`): done; shader models below 3.0, the 2.0 lighting debugging ladder, `gmodshaders_shader_model`, `gmodshaders_skip_reset`, `gmodshaders_lit_vs_test` and `gmodshaders_lit_ps_test` were removed (2026-12-21). See `reverse-engineering/shader-model-3.md`.
 
-## Shader model 3.0 status (2026-12-19)
+## Shader model 3.0 status (2026-12-21)
 
-- Default `gmodshaders_shader_model 30` (20 = old 2.0 path; no 2.0 file is loaded under 30).
-- 3.0 unlit works in game.
-- 3.0 lit (`rep i0` loop) and flashlight shaders are written and pushed (fd6ccfe). In game (2026-12-20) the 3.0 flashlight pass runs and lights, but the flashlight is dimmer than it should be on `test_lit`; the user reports this is not a regression from the 3.0 port (the 2.0 path is dim too). Cause not found: suspects are the stock colour scale at PS c28 (we pass the colour unscaled) and the sRGB read of the cookie. Debug switches `gmodshaders_flashlight_scale` and `gmodshaders_skip_cookie_srgb` (pushed, untested) are there to find which.
-- The debug ladder is 2.0-only.
+- Only 3.0 shaders exist; there is no 2.0 path.
+- 3.0 unlit, lit and flashlight run in game.
+- Flashlight brightness (open): on `test_lit` the flashlight is dimmer than stock, and it depends on `mat_hdr_level` (user, 2026-12-20): with `gmodshaders_flashlight_scale 5` it was "pretty close" at the user's default level; at `mat_hdr_level 0` it is too dark; at `mat_hdr_level 2` it is slightly too bright (scale 0.7 to 0.8 is closer, and `gmodshaders_skip_srgb 1` is closer but the wrong colour); `gmodshaders_skip_cookie_srgb 1` does not match. We do not read the engine's tone-mapping scale or HDR level anywhere, so the same colour is used at every level; the stock setter scales the colour. Needs: where the stock code gets that scale (the dynamic API's tone-mapping scale getter, vtable slot not yet found), then use it for PS c28 (and check whether the lit pass needs it too).
 - Next: test 3.0 lit/flashlight in game (more than 2 lights, spot).
 - Not done: flashlight shadows (depth texture) and alpha-to-coverage.
 
