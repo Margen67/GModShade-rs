@@ -273,8 +273,8 @@ Each point was read from the game's DLLs first (static analysis) and then confir
 
 ## Tone mapping scale (c30) and the flashlight colour scale
 
-Static analysis only (`shaderapidx9.dll`, `stdshader_dx9.dll`, the shipped `.vcs` files); not yet
-tested in game. RVAs are for the build analysed.
+Static analysis (`shaderapidx9.dll`, `stdshader_dx9.dll`, the shipped `.vcs` files). In game (2026-12-22)
+the flashlight matched `ref_stock_lit` at `mat_hdr_level` 0, 1 and 2 with this scaling. RVAs are for the build analysed.
 
 - The stock `vertexlit_and_unlit_generic_ps30` flashlight pixel shader (constant table: `cFlashlightColor`
   c28, `cLightScale` c30, `g_DiffuseModulation` c1, `g_FlashlightAttenuationFactors` c22) ends with

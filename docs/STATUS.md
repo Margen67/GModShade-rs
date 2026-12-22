@@ -28,7 +28,7 @@ Static findings and the open questions: `reverse-engineering/shader-registration
 
 - Only 3.0 shaders exist; there is no 2.0 path.
 - 3.0 unlit, lit and flashlight run in game.
-- Flashlight brightness (fix written, untested in game): the stock flashlight colour is scaled by 0.25 (2.0 if hardware-config slot 69 is false) times 2.5 if slot 63 is true, and the stock lit and flashlight pixel shaders multiply by the tone mapping scale in c30.x (1.0 without HDR). We now call the same two slots, and our lit and flashlight pixel shaders multiply by c30.x (`docs/reverse-engineering/shader-registration.md`, last section). `gmodshaders_flashlight_scale` is now an extra multiplier on top, default 1. To test: `mat_hdr_level` 0, 1 and 2 against `ref_stock_lit`, with `gmodshaders_flashlight_scale 1`, for both `test_lit` lighting and the flashlight.
+- Flashlight brightness (fixed, confirmed in game 2026-12-22, c08c60d): `test_lit` matches `ref_stock_lit` under the flashlight at `mat_hdr_level` 0, 1 and 2 with `gmodshaders_flashlight_scale 1`. The stock flashlight colour is scaled by 0.25 (2.0 if hardware-config slot 69 is false) times 2.5 if slot 63 is true, and the stock lit and flashlight pixel shaders multiply by the tone mapping scale in c30.x (1.0 without HDR). We call the same two slots and our lit and flashlight pixel shaders multiply by c30.x (`docs/reverse-engineering/shader-registration.md`, last section). `gmodshaders_flashlight_scale` is an extra multiplier on top, default 1. Lit (non-flashlight) lighting at levels 1 and 2 was not compared separately.
 - Next: test 3.0 lit/flashlight in game (more than 2 lights, spot).
 - Not done: flashlight shadows (depth texture) and alpha-to-coverage.
 
