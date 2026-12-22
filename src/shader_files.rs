@@ -443,7 +443,6 @@ fn push_light_sum(t: &mut Vec<u32>, b: u32) {
 
 /// `ps_2_0`: texture times `c0` times the interpolated lighting colour.
 /// Register 1 of the scaled pixel shader: the light scale, set from the module on every draw.
-const LIGHT_SCALE_CONSTANT: u32 = 1;
 /// Pixel shader constant that holds the engine's tone mapping scale in `x` (`cLightScale` in
 /// the stock shaders). The engine uploads it whenever the scale changes (1.0 without HDR); the
 /// stock lit and flashlight pixel shaders multiply their colour by it.
@@ -711,7 +710,7 @@ fn lit_vertex_tokens_30() -> Vec<u32> {
 }
 
 /// `ps_3_0` lit pixel shader: the texture times `c0` times the interpolated lighting times the
-/// light scale in `c1`, as the 2.0 pixel shader does.
+/// tone mapping scale (`c30.x`).
 fn lit_pixel_tokens_30() -> Vec<u32> {
     use asm::{CONST, INPUT, MOV, MUL, PIXEL_OUT, TEMP, dst, op, src, src_c};
     vec![
@@ -737,10 +736,6 @@ fn lit_pixel_tokens_30() -> Vec<u32> {
         dst(TEMP, 0, 7),
         src(TEMP, 0),
         src(INPUT, 1),
-        op(MUL, 3),
-        dst(TEMP, 0, 7),
-        src(TEMP, 0),
-        src_c(CONST, LIGHT_SCALE_CONSTANT, 0),
         op(MUL, 3),
         dst(TEMP, 0, 7),
         src(TEMP, 0),

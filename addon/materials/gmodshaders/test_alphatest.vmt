@@ -1,6 +1,6 @@
 "GModShade_Test"
 {
-	"$basetexture" "gmodshade/alphatest_test"
+	"$basetexture" "gmodshaders/alphatest_test"
 	"$model" 1
 	"$alphatest" 1
 	"$alphatestreference" 0.5

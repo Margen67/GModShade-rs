@@ -32,8 +32,6 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     settings: Settings {
-        light_scale: 1.0,
-        flashlight_scale: 1.0,
         skip_srgb: false,
         skip_cookie_srgb: false,
         skip_vertex_lit: false,

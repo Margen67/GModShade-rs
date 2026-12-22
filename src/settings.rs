@@ -18,13 +18,8 @@ pub const FILE_NAME: &str = "gmodshade-rs_settings.txt";
 
 #[allow(clippy::struct_excessive_bools)] // independent on/off switches
 /// Every switch; the defaults are the behaviour without any debugging aid.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
-    /// Multiplier on the lighting in the lit pixel shader (`gmodshaders_light_scale`).
-    pub light_scale: f32,
-    /// Extra multiplier on the flashlight colour, on top of the stock scale
-    /// (`gmodshaders_flashlight_scale`).
-    pub flashlight_scale: f32,
     /// Do not turn on sRGB read and write for the lit shaders (`gmodshaders_skip_srgb`).
     pub skip_srgb: bool,
     /// Do not read the flashlight cookie (sampler 0) as sRGB (`gmodshaders_skip_cookie_srgb`).
@@ -38,21 +33,6 @@ pub struct Settings {
     /// Enable the light-count diagnostic material, `$gmodshade_lit` 23
     /// (`gmodshaders_debug_materials`).
     pub debug_materials: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            light_scale: 1.0,
-            flashlight_scale: 1.0,
-            skip_srgb: false,
-            skip_cookie_srgb: false,
-            skip_vertex_lit: false,
-            skip_ambient_cube: false,
-            vertex_format: None,
-            debug_materials: false,
-        }
-    }
 }
 
 fn flag(value: &str) -> bool {
@@ -72,18 +52,6 @@ impl Settings {
             };
             let value = value.trim();
             match name.trim() {
-                "light_scale" => {
-                    if let Some(scale) = value.parse::<f32>().ok().filter(|scale| scale.is_finite())
-                    {
-                        settings.light_scale = scale;
-                    }
-                }
-                "flashlight_scale" => {
-                    if let Some(scale) = value.parse::<f32>().ok().filter(|scale| scale.is_finite())
-                    {
-                        settings.flashlight_scale = scale;
-                    }
-                }
                 "skip_srgb" => settings.skip_srgb = flag(value),
                 "skip_cookie_srgb" => settings.skip_cookie_srgb = flag(value),
                 "skip_vertex_lit" => settings.skip_vertex_lit = flag(value),
@@ -104,14 +72,6 @@ impl Settings {
     pub fn non_default(&self) -> Vec<String> {
         let default = Self::default();
         let mut out = Vec::new();
-        #[allow(clippy::float_cmp)] // the default is written, not computed
-        if self.light_scale != default.light_scale {
-            out.push(format!("light_scale={}", self.light_scale));
-        }
-        #[allow(clippy::float_cmp)] // the default is written, not computed
-        if self.flashlight_scale != default.flashlight_scale {
-            out.push(format!("flashlight_scale={}", self.flashlight_scale));
-        }
         for (name, value, default) in [
             ("skip_srgb", self.skip_srgb, default.skip_srgb),
             (
@@ -184,15 +144,13 @@ mod tests {
 
     #[test]
     fn every_switch_is_read() {
-        let text = "debug_materials=1\nlight_scale=2.5\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
+        let text = "debug_materials=1\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
                     vertex_format=0x403\n\
-                    flashlight_scale=4\nskip_cookie_srgb=1\n";
+                    skip_cookie_srgb=1\n";
         let settings = Settings::parse(text);
         assert_eq!(
             settings,
             Settings {
-                light_scale: 2.5,
-                flashlight_scale: 4.0,
                 skip_srgb: true,
                 skip_cookie_srgb: true,
                 skip_vertex_lit: true,
@@ -204,8 +162,6 @@ mod tests {
         assert_eq!(
             settings.non_default(),
             [
-                "light_scale=2.5",
-                "flashlight_scale=4",
                 "skip_srgb=1",
                 "skip_cookie_srgb=1",
                 "skip_vertex_lit=1",
@@ -230,19 +186,14 @@ mod tests {
 
     #[test]
     fn bad_values_and_unknown_names_keep_the_defaults() {
-        let settings =
-            Settings::parse("light_scale=abc\nlight_scale=inf\nvertex_format=zz\nnope=1\njunk\n");
+        let settings = Settings::parse("vertex_format=zz\nvertex_format=\nnope=1\njunk\n");
         assert_eq!(settings, Settings::default());
-        assert_eq!(
-            Settings::parse("light_scale=nan").light_scale.to_bits(),
-            1.0_f32.to_bits()
-        );
     }
 
     #[test]
     fn whitespace_and_line_endings_are_tolerated() {
-        let settings = Settings::parse(" light_scale = 0.5 \r\n skip_srgb = 1\r\n");
-        assert!((settings.light_scale - 0.5).abs() < f32::EPSILON);
+        let settings = Settings::parse(" debug_materials = 1 \r\n skip_srgb = 1\r\n");
+        assert!(settings.debug_materials);
         assert!(settings.skip_srgb);
         assert_eq!(Settings::parse("vertex_format=\n").vertex_format, None);
     }

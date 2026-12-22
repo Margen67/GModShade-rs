@@ -28,7 +28,7 @@ if SERVER then
     -- The light-count diagnostic (test_lit_count) is only used with gmodshaders_debug_materials 1.
     local function materialNames(debug)
         local seen, names = {}, {}
-        for _, file_name in ipairs(file.Find("materials/gmodshade/*.vmt", "GAME")) do
+        for _, file_name in ipairs(file.Find("materials/gmodshaders/*.vmt", "GAME")) do
             local name = string.StripExtension(file_name):lower()
             if not seen[name] and (debug or not string.StartWith(name, "test_lit_")) then
                 seen[name] = true
@@ -71,7 +71,7 @@ if SERVER then
                 ent:SetModel(model:GetString())
                 ent:SetPos(Vector(FIRST_X + step * (index - 1), CUBE_Y, CUBE_Z))
                 ent:Spawn()
-                ent:SetMaterial("gmodshade/" .. name)
+                ent:SetMaterial("gmodshaders/" .. name)
                 ent:SetNWString(TAG, name)
                 local physics = ent:GetPhysicsObject()
                 if IsValid(physics) then
@@ -97,7 +97,7 @@ if CLIENT then
         net.Start("gmodshade_test")
         net.WriteBool(GetConVar("gmodshaders_debug_materials"):GetBool())
         net.SendToServer()
-    end, nil, "Teleports to the GModShade-rs test spot and spawns a cube for each gmodshade material (gm_construct only)")
+    end, nil, "Teleports to the GModShade-rs test spot and spawns a cube for each gmodshaders material (gm_construct only)")
 
     -- Unfiltered, non-antialiased text below each cube.
     surface.CreateFont("gmodshade_test_label", {
@@ -141,10 +141,6 @@ if CLIENT then
     -- Debugging variables. The native module reads garrysmod/data/gmodshade-rs_settings.txt,
     -- which is rewritten whenever one of these changes. All defaults means "no debugging aid".
     local settings = {
-        light_scale = CreateClientConVar("gmodshaders_light_scale", "1", true, false,
-            "Multiplier on the lit shader's lighting"),
-        flashlight_scale = CreateClientConVar("gmodshaders_flashlight_scale", "1", true, false,
-            "Extra multiplier on the flashlight colour, on top of the stock scale (1 matches the stock shaders)"),
         skip_cookie_srgb = CreateClientConVar("gmodshaders_skip_cookie_srgb", "0", true, false,
             "1: read the flashlight cookie as linear, not sRGB (reload materials)"),
         skip_srgb = CreateClientConVar("gmodshaders_skip_srgb", "0", true, false,

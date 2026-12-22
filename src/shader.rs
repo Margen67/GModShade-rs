@@ -250,9 +250,6 @@ extern "C" fn get_num_params(_: *const Shader) -> c_int {
     BASE_PARAMS.len() as c_int
 }
 
-/// The pixel shader register the lit shader reads its light scale from.
-const LIGHT_SCALE_REGISTER: c_int = 1;
-
 /// Index of `$flags2` in the base parameters.
 const FLAGS2_PARAM: usize = 2;
 
@@ -629,13 +626,6 @@ unsafe fn lit_draw(
     // SAFETY: forwarded contract.
     unsafe {
         crate::api::set_pixel_shader_constant(api, 0, &color_and_alpha(params));
-        if level == 20 {
-            // The lit pixel shader's light scale, in c1 (which the stock lit shaders set on
-            // every draw themselves, unlike c30). The console variable
-            // `gmodshaders_light_scale` sets it.
-            let scale = settings.light_scale;
-            crate::api::set_pixel_shader_constant(api, LIGHT_SCALE_REGISTER, &[scale; 4]);
-        }
         crate::api::bind_texture(params.cast(), 0, BASE_TEXTURE_PARAM, -1);
         if lit {
             static PROBES: AtomicU32 = AtomicU32::new(0);
@@ -708,9 +698,8 @@ unsafe fn flashlight_draw(api: *const c_void, params: Vars, settings: &crate::se
             &{
                 let [red, green, blue, alpha] = light.color_register();
                 // The stock shaders scale the colour before uploading it (see
-                // `stock_flashlight_color_scale`); `gmodshaders_flashlight_scale` multiplies on top.
-                let scale = crate::api::stock_flashlight_color_scale().unwrap_or(1.0)
-                    * settings.flashlight_scale;
+                // `stock_flashlight_color_scale`).
+                let scale = crate::api::stock_flashlight_color_scale().unwrap_or(1.0);
                 [red * scale, green * scale, blue * scale, alpha]
             },
         );

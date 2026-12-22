@@ -20,7 +20,7 @@ fn shipped_shader_files_are_current() {
 #[test]
 fn shipped_texture_is_current() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("addon/materials/gmodshade")
+        .join("addon/materials/gmodshaders")
         .join(gmodshade::texture_files::FILE_NAME);
     let on_disk = std::fs::read(path).expect("run `cargo run --example gen_textures`");
     assert!(

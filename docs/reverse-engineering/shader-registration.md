@@ -45,7 +45,7 @@ are evidence only; the code finds everything by string, RTTI and unwind tables.
 
 ## Draw sequence of a stock shader (static) and in-game confirmation
 
-In game, `Material("gmodshade/test"):GetShader()` with the no-op shader printed `No render states in shader "GModShade_Test"`
+In game, `Material("gmodshaders/test"):GetShader()` with the no-op shader printed `No render states in shader "GModShade_Test"`
 and then used `Wireframe`: registration through `game_shader_dx9.dll` works, and a shader that never calls
 `TakeSnapshot` is treated as having no render states (so the engine falls back).
 
