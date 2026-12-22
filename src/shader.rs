@@ -518,7 +518,7 @@ extern "C" fn draw_elements(
         // `params` is this material's parameter array.
         unsafe {
             if flashlight && lit {
-                flashlight_draw(api, params, &settings);
+                flashlight_draw(api, params);
             } else if flashlight {
                 // A material that is not lit takes no light: finish the pass without drawing.
                 crate::api::draw_snapshot(false);
@@ -649,7 +649,7 @@ unsafe fn lit_draw(
 /// # Safety
 ///
 /// As [`lit_draw`].
-unsafe fn flashlight_draw(api: *const c_void, params: Vars, settings: &crate::settings::Settings) {
+unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static LOGGED: AtomicU32 = AtomicU32::new(0);
     // SAFETY: forwarded contract.
