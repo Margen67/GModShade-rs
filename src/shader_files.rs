@@ -91,11 +91,12 @@ const MODEL_MATRIX: u32 = 58;
 /// First temporary of the three blended model matrix rows of the skinned vertex shaders
 /// (`r20` to `r22`); `r23` and `r24` are scratch.
 const SKIN_ROWS: u32 = 20;
-/// Scratch temporary of the skinning prologue (`r23.x` is the third blend weight, `r24` the
-/// bone indices).
+/// Scratch temporary of the skinning prologue (`r23.xyz` holds the three blend weights, `r24`
+/// the bone indices).
 const SKIN_SCRATCH: u32 = 23;
-/// Vertex shader constant the skinned shaders define as `765.006`: three registers per matrix
-/// times the 255.002 that turns a normalised byte back into an integer.
+/// Vertex shader constant the skinned shaders define: `x` = 765.006 (three registers per matrix
+/// times the 255.002 that turns a normalised byte back into an integer), `y` = 1/32768 (the
+/// scale of the compressed blend weights).
 const SKIN_INDEX_SCALE: u32 = 18;
 /// Input registers of the blend weights and bone indices in the skinned shaders.
 const BLEND_WEIGHT_INPUT: u32 = 3;
@@ -119,7 +120,7 @@ const fn model_row(skinned: bool, row: u32) -> u32 {
 fn push_skin_declarations(t: &mut Vec<u32>) {
     use asm::{CONST, DEF, INPUT, dst, op};
     t.extend([op(DEF, 5), dst(CONST, SKIN_INDEX_SCALE, 0xF)]);
-    t.extend([765.006_f32, 0.0, 0.0, 0.0].map(f32::to_bits));
+    t.extend([765.006_f32, 1.0 / 32768.0, 0.0, 0.0].map(f32::to_bits));
     // dcl_blendweight0 v3, dcl_blendindices0 v4
     t.extend([
         op(0x1F, 2),
@@ -129,33 +130,45 @@ fn push_skin_declarations(t: &mut Vec<u32>) {
     t.extend([op(0x1F, 2), 0x8000_0002, dst(INPUT, BLEND_INDEX_INPUT, 0xF)]);
 }
 
-/// Appends the blend of up to three bone matrices into `r20` to `r22`, in the stock skinned
-/// shaders' form (read from `vertexlit_and_unlit_generic_vs30.vcs`):
+/// Appends the blend of up to three bone matrices into `r20` to `r22`, in the form of the stock
+/// skinned shaders' compressed-vertex combos (read from
+/// `vertexlit_and_unlit_generic_vs30.vcs`):
 ///
 /// ```text
-/// add r23.x, v3.y, v3.x
-/// add r23.x, -r23.x, c0.y
+/// add r23.xy, c0.y, v3            (compressed weights: (short + 1) / 32768)
+/// mul r23.xy, r23, c18.y
+/// add r23.z, r23.y, r23.x
+/// add r23.z, -r23.z, c0.y
 /// mul r24.yzw, c18.x, v4.xzyx
 /// mova a0.xyz, r24.yzww
-/// mul r20, c58[a0.y], v3.y        (and rows c59, c60 into r21, r22)
-/// mad r20, c58[a0.x], v3.x, r20
-/// mad r20, c58[a0.z], r23.x, r20
+/// mul r20, c58[a0.y], r23.y       (and rows c59, c60 into r21, r22)
+/// mad r20, c58[a0.x], r23.x, r20
+/// mad r20, c58[a0.z], r23.z, r20
 /// ```
 ///
 /// The bone matrices are three registers each, starting at `cModel` (`c58`). The indices arrive
-/// as the bytes of a colour (blue first), hence the swizzle.
+/// as the bytes of a colour (blue first), hence the swizzle. Like the normal decode, this assumes
+/// compressed vertices: used raw, the weights are around 32767 and the blend loses its precision.
 fn push_skin_matrix(t: &mut Vec<u32>) {
-    use asm::{ADD, CONST, INPUT, MAD, MUL, TEMP, dst, neg, op, src_c};
+    use asm::{ADD, CONST, INPUT, MAD, MUL, TEMP, dst, neg, op, src, src_c};
     const MOVA: u32 = 0x2E;
-    let weight = |component| src_c(INPUT, BLEND_WEIGHT_INPUT, component);
+    let weight = |component| src_c(TEMP, SKIN_SCRATCH, component);
     t.extend([
         op(ADD, 3),
-        dst(TEMP, SKIN_SCRATCH, 1),
+        dst(TEMP, SKIN_SCRATCH, 3),
+        src_c(CONST, 0, 1),
+        src(INPUT, BLEND_WEIGHT_INPUT),
+        op(MUL, 3),
+        dst(TEMP, SKIN_SCRATCH, 3),
+        src(TEMP, SKIN_SCRATCH),
+        src_c(CONST, SKIN_INDEX_SCALE, 1),
+        op(ADD, 3),
+        dst(TEMP, SKIN_SCRATCH, 4),
         weight(1),
         weight(0),
         op(ADD, 3),
-        dst(TEMP, SKIN_SCRATCH, 1),
-        neg(src_c(TEMP, SKIN_SCRATCH, 0)),
+        dst(TEMP, SKIN_SCRATCH, 4),
+        neg(weight(2)),
         src_c(CONST, 0, 1),
         // r24.yzw = c18.x * v4.xzyx
         op(MUL, 3),
@@ -172,7 +185,7 @@ fn push_skin_matrix(t: &mut Vec<u32>) {
     // a0.y goes with weight y, a0.x with weight x, a0.z with the remainder.
     let relative = |row: u32, component: u32| -> [u32; 2] {
         [
-            asm::src(CONST, MODEL_MATRIX + row) | 0x2000,
+            src(CONST, MODEL_MATRIX + row) | 0x2000,
             0xB000_0000 | (component * 0x55) << 16,
         ]
     };
@@ -183,10 +196,10 @@ fn push_skin_matrix(t: &mut Vec<u32>) {
         t.push(weight(1));
         t.extend([op(MAD, 5), dst(TEMP, out, 0xF)]);
         t.extend(relative(row, 0));
-        t.extend([weight(0), asm::src(TEMP, out)]);
+        t.extend([weight(0), src(TEMP, out)]);
         t.extend([op(MAD, 5), dst(TEMP, out, 0xF)]);
         t.extend(relative(row, 2));
-        t.extend([src_c(TEMP, SKIN_SCRATCH, 0), asm::src(TEMP, out)]);
+        t.extend([weight(2), src(TEMP, out)]);
     }
 }
 
