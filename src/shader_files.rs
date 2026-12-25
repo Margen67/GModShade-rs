@@ -47,6 +47,10 @@ mod asm {
     pub(super) const fn src_c(kind: u32, number: u32, component: u32) -> u32 {
         reg(kind, number, component * 0x55)
     }
+    /// Source register with an explicit swizzle byte (two bits per component, x first).
+    pub(super) const fn swizzle(kind: u32, number: u32, swizzle: u32) -> u32 {
+        reg(kind, number, swizzle)
+    }
     /// A source register token with the negate modifier (`-src`), as the HLSL compiler writes
     /// subtraction: the shipped shaders contain `add` with a negated source and no `sub`.
     pub(super) const fn neg(token: u32) -> u32 {
@@ -84,6 +88,123 @@ mod asm {
 /// First of the three rows of the model-to-world matrix (`cModel`, register 58 in the stock
 /// vertex shaders' constant tables).
 const MODEL_MATRIX: u32 = 58;
+/// First temporary of the three blended model matrix rows of the skinned vertex shaders
+/// (`r20` to `r22`); `r23` and `r24` are scratch.
+const SKIN_ROWS: u32 = 20;
+/// Scratch temporary of the skinning prologue (`r23.x` is the third blend weight, `r24` the
+/// bone indices).
+const SKIN_SCRATCH: u32 = 23;
+/// Vertex shader constant the skinned shaders define as `765.006`: three registers per matrix
+/// times the 255.002 that turns a normalised byte back into an integer.
+const SKIN_INDEX_SCALE: u32 = 18;
+/// Input registers of the blend weights and bone indices in the skinned shaders.
+const BLEND_WEIGHT_INPUT: u32 = 3;
+const BLEND_INDEX_INPUT: u32 = 4;
+/// First of the four rows of the view-projection matrix (`cViewProj`, register 8 in the stock
+/// vertex shaders' constant tables).
+const VIEW_PROJ: u32 = 8;
+
+/// The source operand for row `row` of the model-to-world matrix: the engine's `cModel` for an
+/// ordinary draw, the blended bone matrix for a skinned one.
+const fn model_row(skinned: bool, row: u32) -> u32 {
+    if skinned {
+        asm::src(asm::TEMP, SKIN_ROWS + row)
+    } else {
+        asm::src(asm::CONST, MODEL_MATRIX + row)
+    }
+}
+
+/// Declares what the skinned vertex shaders add: the blend weights and bone indices as inputs,
+/// and the index scale constant.
+fn push_skin_declarations(t: &mut Vec<u32>) {
+    use asm::{CONST, DEF, INPUT, dst, op};
+    t.extend([op(DEF, 5), dst(CONST, SKIN_INDEX_SCALE, 0xF)]);
+    t.extend([765.006_f32, 0.0, 0.0, 0.0].map(f32::to_bits));
+    // dcl_blendweight0 v3, dcl_blendindices0 v4
+    t.extend([
+        op(0x1F, 2),
+        0x8000_0001,
+        dst(INPUT, BLEND_WEIGHT_INPUT, 0xF),
+    ]);
+    t.extend([op(0x1F, 2), 0x8000_0002, dst(INPUT, BLEND_INDEX_INPUT, 0xF)]);
+}
+
+/// Appends the blend of up to three bone matrices into `r20` to `r22`, in the stock skinned
+/// shaders' form (read from `vertexlit_and_unlit_generic_vs30.vcs`):
+///
+/// ```text
+/// add r23.x, v3.y, v3.x
+/// add r23.x, -r23.x, c0.y
+/// mul r24.yzw, c18.x, v4.xzyx
+/// mova a0.xyz, r24.yzww
+/// mul r20, c58[a0.y], v3.y        (and rows c59, c60 into r21, r22)
+/// mad r20, c58[a0.x], v3.x, r20
+/// mad r20, c58[a0.z], r23.x, r20
+/// ```
+///
+/// The bone matrices are three registers each, starting at `cModel` (`c58`). The indices arrive
+/// as the bytes of a colour (blue first), hence the swizzle.
+fn push_skin_matrix(t: &mut Vec<u32>) {
+    use asm::{ADD, CONST, INPUT, MAD, MUL, TEMP, dst, neg, op, src_c};
+    const MOVA: u32 = 0x2E;
+    let weight = |component| src_c(INPUT, BLEND_WEIGHT_INPUT, component);
+    t.extend([
+        op(ADD, 3),
+        dst(TEMP, SKIN_SCRATCH, 1),
+        weight(1),
+        weight(0),
+        op(ADD, 3),
+        dst(TEMP, SKIN_SCRATCH, 1),
+        neg(src_c(TEMP, SKIN_SCRATCH, 0)),
+        src_c(CONST, 0, 1),
+        // r24.yzw = c18.x * v4.xzyx
+        op(MUL, 3),
+        dst(TEMP, SKIN_SCRATCH + 1, 0xE),
+        src_c(CONST, SKIN_INDEX_SCALE, 0),
+        // swizzle x z y x
+        asm::swizzle(INPUT, BLEND_INDEX_INPUT, 0x18),
+        // mova a0.xyz, r24.yzww
+        op(MOVA, 2),
+        0xB007_0000,
+        asm::swizzle(TEMP, SKIN_SCRATCH + 1, 0xF9),
+    ]);
+    // The address register component each matrix is read through, and its weight.
+    // a0.y goes with weight y, a0.x with weight x, a0.z with the remainder.
+    let relative = |row: u32, component: u32| -> [u32; 2] {
+        [
+            asm::src(CONST, MODEL_MATRIX + row) | 0x2000,
+            0xB000_0000 | (component * 0x55) << 16,
+        ]
+    };
+    for row in 0..3 {
+        let out = SKIN_ROWS + row;
+        t.extend([op(MUL, 4), dst(TEMP, out, 0xF)]);
+        t.extend(relative(row, 1));
+        t.push(weight(1));
+        t.extend([op(MAD, 5), dst(TEMP, out, 0xF)]);
+        t.extend(relative(row, 0));
+        t.extend([weight(0), asm::src(TEMP, out)]);
+        t.extend([op(MAD, 5), dst(TEMP, out, 0xF)]);
+        t.extend(relative(row, 2));
+        t.extend([src_c(TEMP, SKIN_SCRATCH, 0), asm::src(TEMP, out)]);
+    }
+}
+
+/// Appends `dp4 o0.xyzw, r<world>, cViewProj`: the clip position of a world-space position,
+/// which the skinned shaders use instead of the engine's model-view-projection (the model
+/// matrix is the bones' job there, as in the stock shaders).
+fn push_clip_from_world(t: &mut Vec<u32>, world: u32) {
+    use asm::{CONST, DP4, TEMP, TEXCOORD_OUT, dst, op, src};
+    for row in 0..4 {
+        t.extend([
+            op(DP4, 3),
+            dst(TEXCOORD_OUT, 0, 1 << row),
+            src(TEMP, world),
+            src(CONST, VIEW_PROJ + row),
+        ]);
+    }
+}
+
 /// `cAmbientCubeX` (two registers: +X then -X, then Y, then Z; register 21 in the stock
 /// tables).
 const AMBIENT_CUBE: u32 = 21;
@@ -98,20 +219,20 @@ const AMBIENT_CUBE: u32 = 21;
 ///
 /// Normally each row of the matrix is dotted with the normal; with `transposed` the registers
 /// are treated as columns instead (`n.x * c58 + n.y * c59 + n.z * c60`), a diagnostic variant.
-fn push_world_normal(t: &mut Vec<u32>, transposed: bool) {
-    use asm::{CONST, DP3, MAD, MUL, TEMP, dst, op, src, src_c};
+fn push_world_normal(t: &mut Vec<u32>, transposed: bool, skinned: bool) {
+    use asm::{DP3, MAD, MUL, TEMP, dst, op, src, src_c};
     if transposed {
         t.extend([
             op(MUL, 3),
             dst(TEMP, 0, 0xF),
-            src(CONST, MODEL_MATRIX),
+            model_row(skinned, 0),
             src_c(TEMP, DECODED_NORMAL, 0),
         ]);
         for row in 1..3 {
             t.extend([
                 op(MAD, 4),
                 dst(TEMP, 0, 0xF),
-                src(CONST, MODEL_MATRIX + row),
+                model_row(skinned, row),
                 src_c(TEMP, DECODED_NORMAL, row),
                 src(TEMP, 0),
             ]);
@@ -122,7 +243,7 @@ fn push_world_normal(t: &mut Vec<u32>, transposed: bool) {
                 op(DP3, 3),
                 dst(TEMP, 0, 1 << row),
                 src(TEMP, DECODED_NORMAL),
-                src(CONST, MODEL_MATRIX + row),
+                model_row(skinned, row),
             ]);
         }
     }
@@ -271,12 +392,12 @@ const TINY: u32 = 20;
 const LIGHT_STEP: u32 = 19;
 
 /// r8 = the world position of the vertex (w = 1).
-fn push_world_position(t: &mut Vec<u32>) {
-    push_world_position_into(t, 8);
+fn push_world_position(t: &mut Vec<u32>, skinned: bool) {
+    push_world_position_into(t, 8, skinned);
 }
 
 /// Writes the world position of the vertex (w = 1) to temporary `register`.
-fn push_world_position_into(t: &mut Vec<u32>, register: u32) {
+fn push_world_position_into(t: &mut Vec<u32>, register: u32, skinned: bool) {
     use asm::{CONST, INPUT, MOV, TEMP, dst, op, src, src_c};
     const DP4: u32 = 9;
     for row in 0..3 {
@@ -284,7 +405,7 @@ fn push_world_position_into(t: &mut Vec<u32>, register: u32) {
             op(DP4, 3),
             dst(TEMP, register, 1 << row),
             src(INPUT, 0),
-            src(CONST, MODEL_MATRIX + row),
+            model_row(skinned, row),
         ]);
     }
     t.extend([op(MOV, 2), dst(TEMP, register, 8), src_c(CONST, 0, 1)]);
@@ -462,21 +583,33 @@ const TONE_MAPPING_SCALE_CONSTANT: u32 = 30;
 /// dp4 o0.w, v0, c7
 /// mov o1, v1
 /// ```
-fn test_vertex_tokens_30() -> Vec<u32> {
+fn test_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     use asm::{CONST, DP4, INPUT, MOV, TEXCOORD_OUT, dst, op, src};
     let dcl = |usage: u32, register: u32| [op(0x1F, 2), 0x8000_0000 | usage, register];
     let mut t = vec![0xFFFE_0300];
+    if skinned {
+        // The skinned path reads the constants c0.y (one) that the engine would otherwise supply.
+        t.extend([op(asm::DEF, 5), dst(CONST, 0, 0xF)]);
+        t.extend([0.0_f32, 1.0, 0.0, 0.0].map(f32::to_bits));
+    }
     t.extend(dcl(0, 0x900F_0000));
     t.extend(dcl(5, 0x900F_0001));
     t.extend(dcl(0, dst(TEXCOORD_OUT, 0, 0xF)));
     t.extend(dcl(5, dst(TEXCOORD_OUT, 1, 0xF)));
-    for row in 0..4 {
-        t.extend([
-            op(DP4, 3),
-            dst(TEXCOORD_OUT, 0, 1 << row),
-            src(INPUT, 0),
-            src(CONST, 4 + row),
-        ]);
+    if skinned {
+        push_skin_declarations(&mut t);
+        push_skin_matrix(&mut t);
+        push_world_position_into(&mut t, 0, true);
+        push_clip_from_world(&mut t, 0);
+    } else {
+        for row in 0..4 {
+            t.extend([
+                op(DP4, 3),
+                dst(TEXCOORD_OUT, 0, 1 << row),
+                src(INPUT, 0),
+                src(CONST, 4 + row),
+            ]);
+        }
     }
     t.extend([
         op(MOV, 2),
@@ -628,7 +761,7 @@ fn relative_light_registers(body: &[u32]) -> Vec<u32> {
 ///
 /// Shader model 3.0 declares its outputs, so the interpolants are `o1` (texture coordinate) and
 /// `o2` (the lighting, unclamped, as the 2.0 shader sends it).
-fn lit_vertex_tokens_30() -> Vec<u32> {
+fn lit_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     use asm::{
         ADD, CONST, DEF, DP4, INPUT, MOV, NRM, SLT, TEMP, TEXCOORD_OUT, dst, neg, op, src, src_c,
     };
@@ -650,17 +783,22 @@ fn lit_vertex_tokens_30() -> Vec<u32> {
     t.extend(dcl(0x8000_0000, dst(TEXCOORD_OUT, 0, 0xF)));
     t.extend(dcl(0x8000_0005, dst(TEXCOORD_OUT, 1, 3)));
     t.extend(dcl(0x8001_0005, dst(TEXCOORD_OUT, 2, 0xF)));
-    for row in 0..4 {
-        t.extend([
-            op(DP4, 3),
-            dst(TEXCOORD_OUT, 0, 1 << row),
-            src(INPUT, 0),
-            src(CONST, 4 + row),
-        ]);
+    if skinned {
+        push_skin_declarations(&mut t);
+        push_skin_matrix(&mut t);
+    } else {
+        for row in 0..4 {
+            t.extend([
+                op(DP4, 3),
+                dst(TEXCOORD_OUT, 0, 1 << row),
+                src(INPUT, 0),
+                src(CONST, 4 + row),
+            ]);
+        }
     }
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 1, 3), src(INPUT, 2)]);
     push_decode_normal(&mut t);
-    push_world_normal(&mut t, false);
+    push_world_normal(&mut t, false, skinned);
     t.extend([
         op(MOV, 2),
         dst(TEMP, 0, 8),
@@ -686,7 +824,10 @@ fn lit_vertex_tokens_30() -> Vec<u32> {
         src(TEMP, 2),
     ]);
     push_ambient_cube(&mut t, 3);
-    push_world_position(&mut t);
+    push_world_position(&mut t, skinned);
+    if skinned {
+        push_clip_from_world(&mut t, 8);
+    }
     // r12.x = the offset of the current light in the array, in registers
     t.extend([op(MOV, 2), dst(TEMP, 12, 1), src_c(CONST, 0, 0)]);
     t.extend([op(0x26, 1), 0xF0E4_0000]);
@@ -761,7 +902,7 @@ pub const FLASHLIGHT_COLOR_CONSTANT: u32 = 28;
 /// `vs_3_0` of the flashlight pass: the same outputs as the 2.0 shader, declared. Texture
 /// coordinate 0 is `o1`, the projective coordinates (1) `o2`, the normal (2) `o3` and the
 /// vector to the light (3) `o4`.
-fn flashlight_vertex_tokens_30() -> Vec<u32> {
+fn flashlight_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     use asm::{ADD, CONST, DEF, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, neg, op, src};
     let dcl = |usage: u32, register: u32| [op(0x1F, 2), usage, register];
     let mut t = vec![0xFFFE_0300];
@@ -781,19 +922,27 @@ fn flashlight_vertex_tokens_30() -> Vec<u32> {
     t.extend(dcl(0x8001_0005, dst(TEXCOORD_OUT, 2, 0xF)));
     t.extend(dcl(0x8002_0005, dst(TEXCOORD_OUT, 3, 7)));
     t.extend(dcl(0x8003_0005, dst(TEXCOORD_OUT, 4, 7)));
-    for row in 0..4 {
-        t.extend([
-            op(DP4, 3),
-            dst(TEXCOORD_OUT, 0, 1 << row),
-            src(INPUT, 0),
-            src(CONST, 4 + row),
-        ]);
+    if skinned {
+        push_skin_declarations(&mut t);
+        push_skin_matrix(&mut t);
+    } else {
+        for row in 0..4 {
+            t.extend([
+                op(DP4, 3),
+                dst(TEXCOORD_OUT, 0, 1 << row),
+                src(INPUT, 0),
+                src(CONST, 4 + row),
+            ]);
+        }
     }
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 1, 3), src(INPUT, 2)]);
     push_decode_normal(&mut t);
-    push_world_normal(&mut t, false);
+    push_world_normal(&mut t, false, skinned);
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 3, 7), src(TEMP, 0)]);
-    push_world_position_into(&mut t, 7);
+    push_world_position_into(&mut t, 7, skinned);
+    if skinned {
+        push_clip_from_world(&mut t, 7);
+    }
     t.extend([
         op(ADD, 3),
         dst(TEXCOORD_OUT, 4, 7),
@@ -1007,6 +1156,28 @@ fn to_bytes(tokens: &[u32]) -> Vec<u8> {
     tokens.iter().flat_map(|t| t.to_le_bytes()).collect()
 }
 
+/// A vertex shader file with two dynamic combos: 0 for an ordinary draw, 1 for a skinned one
+/// (the module picks with `SetVertexShaderIndex`, see `shader::lit_draw`).
+fn skinning_pair(plain: &[u32], skinned: &[u32]) -> ShaderFile {
+    ShaderFile {
+        centroid_mask: 0,
+        source_crc: 0,
+        static_combos: vec![StaticCombo {
+            id: 0,
+            dynamic: vec![
+                DynamicCombo {
+                    id: 0,
+                    bytecode: to_bytes(plain),
+                },
+                DynamicCombo {
+                    id: 1,
+                    bytecode: to_bytes(skinned),
+                },
+            ],
+        }],
+    }
+}
+
 fn single(bytecode: Vec<u8>) -> ShaderFile {
     ShaderFile {
         centroid_mask: 0,
@@ -1027,7 +1198,8 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     Ok(vec![
         (
             format!("{TEST_VERTEX_SHADER_30}.vcs"),
-            single(to_bytes(&test_vertex_tokens_30())).to_bytes()?,
+            skinning_pair(&test_vertex_tokens_30(false), &test_vertex_tokens_30(true))
+                .to_bytes()?,
         ),
         (
             format!("{TEST_PIXEL_SHADER_30}.vcs"),
@@ -1035,7 +1207,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{COUNT_VERTEX_SHADER_30}.vcs"),
-            single(to_bytes(&count_vertex_tokens_30())).to_bytes()?,
+            skinning_pair(&count_vertex_tokens_30(), &count_vertex_tokens_30()).to_bytes()?,
         ),
         (
             format!("{COUNT_PIXEL_SHADER_30}.vcs"),
@@ -1043,7 +1215,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{LIT_VERTEX_SHADER_30}.vcs"),
-            single(to_bytes(&lit_vertex_tokens_30())).to_bytes()?,
+            skinning_pair(&lit_vertex_tokens_30(false), &lit_vertex_tokens_30(true)).to_bytes()?,
         ),
         (
             format!("{LIT_PIXEL_SHADER_30}.vcs"),
@@ -1051,7 +1223,11 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{FLASHLIGHT_VERTEX_SHADER_30}.vcs"),
-            single(to_bytes(&flashlight_vertex_tokens_30())).to_bytes()?,
+            skinning_pair(
+                &flashlight_vertex_tokens_30(false),
+                &flashlight_vertex_tokens_30(true),
+            )
+            .to_bytes()?,
         ),
         (
             format!("{FLASHLIGHT_PIXEL_SHADER_30}.vcs"),

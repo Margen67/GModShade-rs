@@ -609,6 +609,17 @@ unsafe fn flashlight_snapshot(
     }
 }
 
+/// The dynamic combo of our vertex shaders for the draw in progress: 1 (skinned) when the mesh
+/// has bone weights, else 0.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass.
+unsafe fn skinning_index(api: *const c_void) -> c_int {
+    // SAFETY: forwarded contract.
+    c_int::from(unsafe { crate::api::current_num_bones(api) } > 0)
+}
+
 /// The dynamic pass of the ordinary draw.
 ///
 /// # Safety
@@ -639,7 +650,7 @@ unsafe fn lit_draw(
         if lit && !settings.skip_ambient_cube {
             crate::api::commit_ambient_cube(api);
         }
-        crate::api::set_vertex_shader_index(api, 0);
+        crate::api::set_vertex_shader_index(api, skinning_index(api));
         crate::api::draw_snapshot(true);
     }
 }
@@ -705,7 +716,7 @@ unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
         );
         crate::api::bind_texture_object(0, light.texture as *const c_void, light.frame);
         crate::api::bind_texture(params.cast(), 1, BASE_TEXTURE_PARAM, -1);
-        crate::api::set_vertex_shader_index(api, 0);
+        crate::api::set_vertex_shader_index(api, skinning_index(api));
         crate::api::draw_snapshot(true);
     }
 }

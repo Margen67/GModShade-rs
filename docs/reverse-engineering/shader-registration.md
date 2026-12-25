@@ -217,7 +217,7 @@ feed `lea edx,[rcx+rax*4]` into slot 40 (`SetVertexShaderIndex`), so it is the l
 uploads them as one pixel-shader constant, so that call targets pixel shader register 21, not the
 vertex ambient cube.** Slot 30 (`+0xf0`) is called with register 52
 (`cDetailTexCoordTransform`), so slot 30 is the vertex-shader constant setter beside slot 31
-(pixel). Nothing found sets `cModel` (c58); how it gets filled is open. All names are inferred.
+(pixel). `cModel` (c58) is uploaded by shaderapidx9 RVA 0x1f8d0 (bone matrices, 3 vec4 each) when the bone count (`+0x1480`, set at RVA 0x1f020) is above 0; the stock `vertexlit_and_unlit_generic_vs30.vcs` has a SKINNING variant (blendweight v1, blendindices v2 scaled by 765.006 into `a0`, three weighted `c58[a0]` rows, clip via c8..c11). All names are inferred.
 
 ### Light state seen in game (build daf36c7)
 

@@ -72,6 +72,11 @@ const API_GET_LIGHT_STATE: usize = 79;
 /// draw function builds its vertex shader index (RVA 0x63887 slot 4, RVA 0x63894 slot 34).
 /// Their meaning is not established; they are only read for diagnostics.
 const API_INT_GETTERS: [usize; 2] = [4, 34];
+/// The current number of bone weights (`GetCurrentNumBones`): slot 34 returns the field at
+/// `+0x1480` of the engine's state, which RVA 0x1f020 (a setter) stores, RVA 0x1f8d0 tests
+/// against zero before it uploads the bone matrices to `cModel`, and the stock lit draw
+/// function reads (RVA 0x63894) while building its vertex shader index. Name inferred.
+const API_GET_NUM_BONES: usize = 34;
 /// `IShaderSystem::BindTexture(sampler, texture, frame)`. Evidence: the game's bind helper
 /// calls slot 2 with exactly those arguments.
 const SYSTEM_BIND_TEXTURE: usize = 2;
@@ -484,6 +489,20 @@ pub(crate) unsafe fn set_vertex_shader_index(api: *const c_void, index: c_int) {
     unsafe {
         function(api, index);
     }
+}
+
+/// The number of bones (weights) of the mesh being drawn: 0 for an ordinary draw, above 0 for a
+/// skinned model, whose vertices carry blend weights and bone indices.
+///
+/// # Safety
+///
+/// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass of a draw.
+pub(crate) unsafe fn current_num_bones(api: *const c_void) -> c_int {
+    type GetIntFn = unsafe extern "C" fn(*const c_void) -> c_int;
+    // SAFETY: the slot takes nothing and returns an int (see the constant's evidence).
+    let getter: GetIntFn = unsafe { method(api, API_GET_NUM_BONES) };
+    // SAFETY: forwarded contract.
+    unsafe { getter(api) }
 }
 
 /// Commits the engine's ambient cube to vertex shader registers 21 to 26 if it changed since the
