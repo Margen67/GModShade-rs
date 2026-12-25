@@ -518,12 +518,12 @@ extern "C" fn draw_elements(
         // `params` is this material's parameter array.
         unsafe {
             if flashlight && lit {
-                flashlight_draw(api, params);
+                flashlight_draw(api, params, vertex_compression);
             } else if flashlight {
                 // A material that is not lit takes no light: finish the pass without drawing.
                 crate::api::draw_snapshot(false);
             } else {
-                lit_draw(api, params, level, &settings);
+                lit_draw(api, params, level, &settings, vertex_compression);
             }
         }
     }
@@ -609,15 +609,26 @@ unsafe fn flashlight_snapshot(
     }
 }
 
-/// The dynamic combo of our vertex shaders for the draw in progress: 1 (skinned) when the mesh
-/// has bone weights, else 0.
+/// The dynamic combo of our vertex shaders for the draw in progress: bit 0 is set for
+/// compressed vertices (static meshes), bit 1 for a mesh with bone weights. CPU-flexed or
+/// CPU-skinned meshes arrive uncompressed. Each combination is logged the first time it is seen.
 ///
 /// # Safety
 ///
 /// `api` must be the engine's `IShaderDynamicAPI`, in the dynamic pass.
-unsafe fn skinning_index(api: *const c_void) -> c_int {
+unsafe fn vertex_index(api: *const c_void, vertex_compression: c_int) -> c_int {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    static SEEN: AtomicU32 = AtomicU32::new(0);
     // SAFETY: forwarded contract.
-    c_int::from(unsafe { crate::api::current_num_bones(api) } > 0)
+    let bones = unsafe { crate::api::current_num_bones(api) };
+    let index = c_int::from(vertex_compression != 0) + 2 * c_int::from(bones > 0);
+    let bit = 1_u32 << index;
+    if SEEN.fetch_or(bit, Relaxed) & bit == 0 {
+        crate::log::info(&format!(
+            "vertex combo {index}: vertex compression {vertex_compression:#x}, bones {bones}"
+        ));
+    }
+    index
 }
 
 /// The dynamic pass of the ordinary draw.
@@ -631,6 +642,7 @@ unsafe fn lit_draw(
     params: Vars,
     level: c_int,
     settings: &crate::settings::Settings,
+    vertex_compression: c_int,
 ) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     let lit = level != 0;
@@ -650,7 +662,7 @@ unsafe fn lit_draw(
         if lit && !settings.skip_ambient_cube {
             crate::api::commit_ambient_cube(api);
         }
-        crate::api::set_vertex_shader_index(api, skinning_index(api));
+        crate::api::set_vertex_shader_index(api, vertex_index(api, vertex_compression));
         crate::api::draw_snapshot(true);
     }
 }
@@ -660,7 +672,7 @@ unsafe fn lit_draw(
 /// # Safety
 ///
 /// As [`lit_draw`].
-unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
+unsafe fn flashlight_draw(api: *const c_void, params: Vars, vertex_compression: c_int) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static LOGGED: AtomicU32 = AtomicU32::new(0);
     // SAFETY: forwarded contract.
@@ -716,7 +728,7 @@ unsafe fn flashlight_draw(api: *const c_void, params: Vars) {
         );
         crate::api::bind_texture_object(0, light.texture as *const c_void, light.frame);
         crate::api::bind_texture(params.cast(), 1, BASE_TEXTURE_PARAM, -1);
-        crate::api::set_vertex_shader_index(api, skinning_index(api));
+        crate::api::set_vertex_shader_index(api, vertex_index(api, vertex_compression));
         crate::api::draw_snapshot(true);
     }
 }

@@ -105,6 +105,95 @@ const BLEND_INDEX_INPUT: u32 = 4;
 /// vertex shaders' constant tables).
 const VIEW_PROJ: u32 = 8;
 
+/// Vertex shader constant whose `x` the engine sets to the flex weight scale (`cFlexScale`,
+/// register 3 in the stock vertex shaders' constant tables).
+const FLEX_SCALE: u32 = 3;
+/// Input registers of the flex deltas (`POSITION1` and `NORMAL1`).
+const FLEX_POSITION_INPUT: u32 = 5;
+const FLEX_NORMAL_INPUT: u32 = 6;
+/// Temporary that holds the flexed model-space position (w = 1).
+const FLEXED_POSITION: u32 = 19;
+
+/// Which dynamic combo of a vertex shader to build.
+#[derive(Clone, Copy)]
+struct Combo {
+    /// The mesh has compressed normals and blend weights (stock `COMPRESSED_VERTS`).
+    compressed: bool,
+    /// The mesh has bone weights and is skinned in the shader (stock `SKINNING`).
+    skinned: bool,
+}
+
+impl Combo {
+    /// The four combos in the order of their dynamic ids, `compressed + 2 * skinned` (what the
+    /// module passes to `SetVertexShaderIndex`).
+    const ALL: [Self; 4] = [
+        Self {
+            compressed: false,
+            skinned: false,
+        },
+        Self {
+            compressed: true,
+            skinned: false,
+        },
+        Self {
+            compressed: false,
+            skinned: true,
+        },
+        Self {
+            compressed: true,
+            skinned: true,
+        },
+    ];
+}
+
+/// Declares the flex delta inputs: `POSITION1`, and `NORMAL1` for shaders that use the normal.
+/// Like every declaration it must precede the first arithmetic instruction.
+fn push_flex_declarations(t: &mut Vec<u32>, normal: bool) {
+    use asm::{INPUT, dst, op};
+    t.extend([
+        op(0x1F, 2),
+        0x8001_0000,
+        dst(INPUT, FLEX_POSITION_INPUT, 0xF),
+    ]);
+    if normal {
+        t.extend([op(0x1F, 2), 0x8001_0003, dst(INPUT, FLEX_NORMAL_INPUT, 0xF)]);
+    }
+}
+
+/// Writes the flexed model-space position to `r19`, as the stock vertex shaders do in every
+/// combo: `v0 + POSITION1 * cFlexScale.x`.
+fn push_flexed_position(t: &mut Vec<u32>) {
+    use asm::{CONST, INPUT, MAD, MOV, TEMP, dst, op, src, src_c};
+    t.extend([
+        op(MOV, 2),
+        dst(TEMP, FLEXED_POSITION, 0xF),
+        src(INPUT, 0),
+        op(MAD, 4),
+        dst(TEMP, FLEXED_POSITION, 7),
+        src(INPUT, FLEX_POSITION_INPUT),
+        src_c(CONST, FLEX_SCALE, 0),
+        src(TEMP, FLEXED_POSITION),
+    ]);
+}
+
+/// Writes the flexed model-space normal to `r5`: the normal
+/// (decoded if compressed) plus `NORMAL1 * cFlexScale.x`.
+fn push_flexed_normal(t: &mut Vec<u32>, compressed: bool) {
+    use asm::{CONST, INPUT, MAD, MOV, TEMP, dst, op, src, src_c};
+    if compressed {
+        push_decode_normal(t);
+    } else {
+        t.extend([op(MOV, 2), dst(TEMP, DECODED_NORMAL, 7), src(INPUT, 1)]);
+    }
+    t.extend([
+        op(MAD, 4),
+        dst(TEMP, DECODED_NORMAL, 7),
+        src(INPUT, FLEX_NORMAL_INPUT),
+        src_c(CONST, FLEX_SCALE, 0),
+        src(TEMP, DECODED_NORMAL),
+    ]);
+}
+
 /// The source operand for row `row` of the model-to-world matrix: the engine's `cModel` for an
 /// ordinary draw, the blended bone matrix for a skinned one.
 const fn model_row(skinned: bool, row: u32) -> u32 {
@@ -131,8 +220,7 @@ fn push_skin_declarations(t: &mut Vec<u32>) {
 }
 
 /// Appends the blend of up to three bone matrices into `r20` to `r22`, in the form of the stock
-/// skinned shaders' compressed-vertex combos (read from
-/// `vertexlit_and_unlit_generic_vs30.vcs`):
+/// skinned shaders (read from `vertexlit_and_unlit_generic_vs30.vcs`). Compressed vertices:
 ///
 /// ```text
 /// add r23.xy, c0.y, v3            (compressed weights: (short + 1) / 32768)
@@ -147,21 +235,31 @@ fn push_skin_declarations(t: &mut Vec<u32>) {
 /// ```
 ///
 /// The bone matrices are three registers each, starting at `cModel` (`c58`). The indices arrive
-/// as the bytes of a colour (blue first), hence the swizzle. Like the normal decode, this assumes
-/// compressed vertices: used raw, the weights are around 32767 and the blend loses its precision.
-fn push_skin_matrix(t: &mut Vec<u32>) {
+/// as the bytes of a colour (blue first), hence the swizzle. Uncompressed vertices carry the two
+/// weights as they are (`mov r23.xy, v3` replaces the first two instructions).
+fn push_skin_matrix(t: &mut Vec<u32>, compressed: bool) {
     use asm::{ADD, CONST, INPUT, MAD, MUL, TEMP, dst, neg, op, src, src_c};
     const MOVA: u32 = 0x2E;
     let weight = |component| src_c(TEMP, SKIN_SCRATCH, component);
+    if compressed {
+        t.extend([
+            op(ADD, 3),
+            dst(TEMP, SKIN_SCRATCH, 3),
+            src_c(CONST, 0, 1),
+            src(INPUT, BLEND_WEIGHT_INPUT),
+            op(MUL, 3),
+            dst(TEMP, SKIN_SCRATCH, 3),
+            src(TEMP, SKIN_SCRATCH),
+            src_c(CONST, SKIN_INDEX_SCALE, 1),
+        ]);
+    } else {
+        t.extend([
+            op(asm::MOV, 2),
+            dst(TEMP, SKIN_SCRATCH, 3),
+            src(INPUT, BLEND_WEIGHT_INPUT),
+        ]);
+    }
     t.extend([
-        op(ADD, 3),
-        dst(TEMP, SKIN_SCRATCH, 3),
-        src_c(CONST, 0, 1),
-        src(INPUT, BLEND_WEIGHT_INPUT),
-        op(MUL, 3),
-        dst(TEMP, SKIN_SCRATCH, 3),
-        src(TEMP, SKIN_SCRATCH),
-        src_c(CONST, SKIN_INDEX_SCALE, 1),
         op(ADD, 3),
         dst(TEMP, SKIN_SCRATCH, 4),
         weight(1),
@@ -411,13 +509,13 @@ fn push_world_position(t: &mut Vec<u32>, skinned: bool) {
 
 /// Writes the world position of the vertex (w = 1) to temporary `register`.
 fn push_world_position_into(t: &mut Vec<u32>, register: u32, skinned: bool) {
-    use asm::{CONST, INPUT, MOV, TEMP, dst, op, src, src_c};
+    use asm::{CONST, MOV, TEMP, dst, op, src, src_c};
     const DP4: u32 = 9;
     for row in 0..3 {
         t.extend([
             op(DP4, 3),
             dst(TEMP, register, 1 << row),
-            src(INPUT, 0),
+            src(TEMP, FLEXED_POSITION),
             model_row(skinned, row),
         ]);
     }
@@ -596,8 +694,12 @@ const TONE_MAPPING_SCALE_CONSTANT: u32 = 30;
 /// dp4 o0.w, v0, c7
 /// mov o1, v1
 /// ```
-fn test_vertex_tokens_30(skinned: bool) -> Vec<u32> {
-    use asm::{CONST, DP4, INPUT, MOV, TEXCOORD_OUT, dst, op, src};
+fn test_vertex_tokens_30(combo: Combo) -> Vec<u32> {
+    use asm::{CONST, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, op, src};
+    let Combo {
+        compressed,
+        skinned,
+    } = combo;
     let dcl = |usage: u32, register: u32| [op(0x1F, 2), 0x8000_0000 | usage, register];
     let mut t = vec![0xFFFE_0300];
     if skinned {
@@ -609,9 +711,13 @@ fn test_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     t.extend(dcl(5, 0x900F_0001));
     t.extend(dcl(0, dst(TEXCOORD_OUT, 0, 0xF)));
     t.extend(dcl(5, dst(TEXCOORD_OUT, 1, 0xF)));
+    push_flex_declarations(&mut t, false);
     if skinned {
         push_skin_declarations(&mut t);
-        push_skin_matrix(&mut t);
+    }
+    push_flexed_position(&mut t);
+    if skinned {
+        push_skin_matrix(&mut t, compressed);
         push_world_position_into(&mut t, 0, true);
         push_clip_from_world(&mut t, 0);
     } else {
@@ -619,7 +725,7 @@ fn test_vertex_tokens_30(skinned: bool) -> Vec<u32> {
             t.extend([
                 op(DP4, 3),
                 dst(TEXCOORD_OUT, 0, 1 << row),
-                src(INPUT, 0),
+                src(TEMP, FLEXED_POSITION),
                 src(CONST, 4 + row),
             ]);
         }
@@ -774,10 +880,14 @@ fn relative_light_registers(body: &[u32]) -> Vec<u32> {
 ///
 /// Shader model 3.0 declares its outputs, so the interpolants are `o1` (texture coordinate) and
 /// `o2` (the lighting, unclamped, as the 2.0 shader sends it).
-fn lit_vertex_tokens_30(skinned: bool) -> Vec<u32> {
+fn lit_vertex_tokens_30(combo: Combo) -> Vec<u32> {
     use asm::{
         ADD, CONST, DEF, DP4, INPUT, MOV, NRM, SLT, TEMP, TEXCOORD_OUT, dst, neg, op, src, src_c,
     };
+    let Combo {
+        compressed,
+        skinned,
+    } = combo;
     let dcl = |usage: u32, register: u32| [op(0x1F, 2), usage, register];
     let mut t = vec![0xFFFE_0300];
     for (register, values) in [
@@ -796,21 +906,25 @@ fn lit_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     t.extend(dcl(0x8000_0000, dst(TEXCOORD_OUT, 0, 0xF)));
     t.extend(dcl(0x8000_0005, dst(TEXCOORD_OUT, 1, 3)));
     t.extend(dcl(0x8001_0005, dst(TEXCOORD_OUT, 2, 0xF)));
+    push_flex_declarations(&mut t, true);
     if skinned {
         push_skin_declarations(&mut t);
-        push_skin_matrix(&mut t);
+    }
+    push_flexed_position(&mut t);
+    if skinned {
+        push_skin_matrix(&mut t, compressed);
     } else {
         for row in 0..4 {
             t.extend([
                 op(DP4, 3),
                 dst(TEXCOORD_OUT, 0, 1 << row),
-                src(INPUT, 0),
+                src(TEMP, FLEXED_POSITION),
                 src(CONST, 4 + row),
             ]);
         }
     }
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 1, 3), src(INPUT, 2)]);
-    push_decode_normal(&mut t);
+    push_flexed_normal(&mut t, compressed);
     push_world_normal(&mut t, false, skinned);
     t.extend([
         op(MOV, 2),
@@ -915,8 +1029,12 @@ pub const FLASHLIGHT_COLOR_CONSTANT: u32 = 28;
 /// `vs_3_0` of the flashlight pass: the same outputs as the 2.0 shader, declared. Texture
 /// coordinate 0 is `o1`, the projective coordinates (1) `o2`, the normal (2) `o3` and the
 /// vector to the light (3) `o4`.
-fn flashlight_vertex_tokens_30(skinned: bool) -> Vec<u32> {
+fn flashlight_vertex_tokens_30(combo: Combo) -> Vec<u32> {
     use asm::{ADD, CONST, DEF, DP4, INPUT, MOV, TEMP, TEXCOORD_OUT, dst, neg, op, src};
+    let Combo {
+        compressed,
+        skinned,
+    } = combo;
     let dcl = |usage: u32, register: u32| [op(0x1F, 2), usage, register];
     let mut t = vec![0xFFFE_0300];
     for (register, values) in [
@@ -935,21 +1053,25 @@ fn flashlight_vertex_tokens_30(skinned: bool) -> Vec<u32> {
     t.extend(dcl(0x8001_0005, dst(TEXCOORD_OUT, 2, 0xF)));
     t.extend(dcl(0x8002_0005, dst(TEXCOORD_OUT, 3, 7)));
     t.extend(dcl(0x8003_0005, dst(TEXCOORD_OUT, 4, 7)));
+    push_flex_declarations(&mut t, true);
     if skinned {
         push_skin_declarations(&mut t);
-        push_skin_matrix(&mut t);
+    }
+    push_flexed_position(&mut t);
+    if skinned {
+        push_skin_matrix(&mut t, compressed);
     } else {
         for row in 0..4 {
             t.extend([
                 op(DP4, 3),
                 dst(TEXCOORD_OUT, 0, 1 << row),
-                src(INPUT, 0),
+                src(TEMP, FLEXED_POSITION),
                 src(CONST, 4 + row),
             ]);
         }
     }
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 1, 3), src(INPUT, 2)]);
-    push_decode_normal(&mut t);
+    push_flexed_normal(&mut t, compressed);
     push_world_normal(&mut t, false, skinned);
     t.extend([op(MOV, 2), dst(TEXCOORD_OUT, 3, 7), src(TEMP, 0)]);
     push_world_position_into(&mut t, 7, skinned);
@@ -1169,24 +1291,22 @@ fn to_bytes(tokens: &[u32]) -> Vec<u8> {
     tokens.iter().flat_map(|t| t.to_le_bytes()).collect()
 }
 
-/// A vertex shader file with two dynamic combos: 0 for an ordinary draw, 1 for a skinned one
-/// (the module picks with `SetVertexShaderIndex`, see `shader::lit_draw`).
-fn skinning_pair(plain: &[u32], skinned: &[u32]) -> ShaderFile {
+/// A vertex shader file with the four dynamic combos of [`Combo::ALL`] (the module picks with
+/// `SetVertexShaderIndex`, see `shader::vertex_index`).
+fn vertex_file(build: impl Fn(Combo) -> Vec<u32>) -> ShaderFile {
     ShaderFile {
         centroid_mask: 0,
         source_crc: 0,
         static_combos: vec![StaticCombo {
             id: 0,
-            dynamic: vec![
-                DynamicCombo {
-                    id: 0,
-                    bytecode: to_bytes(plain),
-                },
-                DynamicCombo {
-                    id: 1,
-                    bytecode: to_bytes(skinned),
-                },
-            ],
+            dynamic: Combo::ALL
+                .iter()
+                .zip(0..)
+                .map(|(&combo, id)| DynamicCombo {
+                    id,
+                    bytecode: to_bytes(&build(combo)),
+                })
+                .collect(),
         }],
     }
 }
@@ -1211,8 +1331,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
     Ok(vec![
         (
             format!("{TEST_VERTEX_SHADER_30}.vcs"),
-            skinning_pair(&test_vertex_tokens_30(false), &test_vertex_tokens_30(true))
-                .to_bytes()?,
+            vertex_file(test_vertex_tokens_30).to_bytes()?,
         ),
         (
             format!("{TEST_PIXEL_SHADER_30}.vcs"),
@@ -1220,7 +1339,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{COUNT_VERTEX_SHADER_30}.vcs"),
-            skinning_pair(&count_vertex_tokens_30(), &count_vertex_tokens_30()).to_bytes()?,
+            vertex_file(|_| count_vertex_tokens_30()).to_bytes()?,
         ),
         (
             format!("{COUNT_PIXEL_SHADER_30}.vcs"),
@@ -1228,7 +1347,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{LIT_VERTEX_SHADER_30}.vcs"),
-            skinning_pair(&lit_vertex_tokens_30(false), &lit_vertex_tokens_30(true)).to_bytes()?,
+            vertex_file(lit_vertex_tokens_30).to_bytes()?,
         ),
         (
             format!("{LIT_PIXEL_SHADER_30}.vcs"),
@@ -1236,11 +1355,7 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, WriteError> {
         ),
         (
             format!("{FLASHLIGHT_VERTEX_SHADER_30}.vcs"),
-            skinning_pair(
-                &flashlight_vertex_tokens_30(false),
-                &flashlight_vertex_tokens_30(true),
-            )
-            .to_bytes()?,
+            vertex_file(flashlight_vertex_tokens_30).to_bytes()?,
         ),
         (
             format!("{FLASHLIGHT_PIXEL_SHADER_30}.vcs"),
@@ -1278,6 +1393,33 @@ mod tests {
 
     /// The encoder must reproduce the register tokens of the hand-written streams that are
     /// known to work in game.
+    /// D3D9 wants every `dcl` and `def` ahead of the first arithmetic instruction.
+    #[test]
+    fn declarations_precede_instructions() {
+        const DCL: u32 = 0x1F;
+        for (name, bytes) in files().unwrap() {
+            for combo in &ShaderFile::from_bytes(&bytes).unwrap().static_combos {
+                for dynamic in &combo.dynamic {
+                    let tokens = dynamic.bytecode.as_chunks::<4>().0;
+                    let mut at = 1;
+                    let mut arithmetic = false;
+                    loop {
+                        let token = u32::from_le_bytes(tokens[at]);
+                        if token == 0x0000_FFFF {
+                            break;
+                        }
+                        if matches!(token & 0xFFFF, DCL | asm::DEF) {
+                            assert!(!arithmetic, "{name} combo {}", dynamic.id);
+                        } else {
+                            arithmetic = true;
+                        }
+                        at += 1 + ((token >> 24) & 0xF) as usize;
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn encoder_matches_known_tokens() {
         use super::asm::{CONST, INPUT, PIXEL_OUT, TEXCOORD_OUT, TEXTURE, dst, op, src};
