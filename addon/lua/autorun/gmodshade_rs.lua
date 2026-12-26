@@ -149,8 +149,6 @@ if CLIENT then
             "1: do not mark lit materials vertex lit (reload materials)"),
         skip_ambient_cube = CreateClientConVar("gmodshaders_skip_ambient_cube", "0", true, false,
             "1: do not upload the ambient cube"),
-        vertex_format = CreateClientConVar("gmodshaders_vertex_format", "", true, false,
-            "Hexadecimal vertex format override, empty for none (reload materials)"),
         debug_materials = CreateClientConVar("gmodshaders_debug_materials", "0", true, false,
             "1: enable the light-count diagnostic (test_lit_count, reload materials)"),
     }

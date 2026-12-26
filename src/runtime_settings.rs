@@ -36,7 +36,6 @@ static STATE: Mutex<State> = Mutex::new(State {
         skip_cookie_srgb: false,
         skip_vertex_lit: false,
         skip_ambient_cube: false,
-        vertex_format: None,
         debug_materials: false,
     },
     path: None,

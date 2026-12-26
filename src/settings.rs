@@ -28,8 +28,6 @@ pub struct Settings {
     pub skip_vertex_lit: bool,
     /// Do not commit the ambient cube (`gmodshaders_skip_ambient_cube`).
     pub skip_ambient_cube: bool,
-    /// Override of the vertex format flags (`gmodshaders_vertex_format`, hexadecimal).
-    pub vertex_format: Option<i32>,
     /// Enable the light-count diagnostic material, `$gmodshade_lit` 23
     /// (`gmodshaders_debug_materials`).
     pub debug_materials: bool,
@@ -56,10 +54,6 @@ impl Settings {
                 "skip_cookie_srgb" => settings.skip_cookie_srgb = flag(value),
                 "skip_vertex_lit" => settings.skip_vertex_lit = flag(value),
                 "skip_ambient_cube" => settings.skip_ambient_cube = flag(value),
-                "vertex_format" => {
-                    settings.vertex_format =
-                        i32::from_str_radix(value.trim_start_matches("0x"), 16).ok();
-                }
                 "debug_materials" => settings.debug_materials = flag(value),
                 _ => {}
             }
@@ -98,9 +92,6 @@ impl Settings {
             if value != default {
                 out.push(format!("{name}={}", u8::from(value)));
             }
-        }
-        if let Some(format) = self.vertex_format {
-            out.push(format!("vertex_format={format:#x}"));
         }
         out
     }
@@ -145,7 +136,6 @@ mod tests {
     #[test]
     fn every_switch_is_read() {
         let text = "debug_materials=1\nskip_srgb=1\nskip_vertex_lit=true\nskip_ambient_cube=1\n\
-                    vertex_format=0x403\n\
                     skip_cookie_srgb=1\n";
         let settings = Settings::parse(text);
         assert_eq!(
@@ -155,7 +145,6 @@ mod tests {
                 skip_cookie_srgb: true,
                 skip_vertex_lit: true,
                 skip_ambient_cube: true,
-                vertex_format: Some(0x403),
                 debug_materials: true,
             }
         );
@@ -166,8 +155,7 @@ mod tests {
                 "skip_cookie_srgb=1",
                 "skip_vertex_lit=1",
                 "skip_ambient_cube=1",
-                "debug_materials=1",
-                "vertex_format=0x403"
+                "debug_materials=1"
             ]
         );
     }
@@ -186,7 +174,7 @@ mod tests {
 
     #[test]
     fn bad_values_and_unknown_names_keep_the_defaults() {
-        let settings = Settings::parse("vertex_format=zz\nvertex_format=\nnope=1\njunk\n");
+        let settings = Settings::parse("skip_srgb=zz\nskip_srgb=\nnope=1\njunk\n");
         assert_eq!(settings, Settings::default());
     }
 
@@ -195,7 +183,6 @@ mod tests {
         let settings = Settings::parse(" debug_materials = 1 \r\n skip_srgb = 1\r\n");
         assert!(settings.debug_materials);
         assert!(settings.skip_srgb);
-        assert_eq!(Settings::parse("vertex_format=\n").vertex_format, None);
     }
 
     #[test]

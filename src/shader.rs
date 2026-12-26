@@ -126,7 +126,7 @@ const VERTEX_POSITION: c_int = 1;
 /// while `0x1` leaves props undrawn and `0x400` alone is "too narrow" (needs position). The
 /// flag's name is not established.
 const VERTEX_MODEL_FLAG: c_int = 0x400;
-/// The default vertex format of the test shader.
+/// The vertex format of the unlit shader.
 const DEFAULT_VERTEX_FORMAT: c_int = VERTEX_POSITION | VERTEX_MODEL_FLAG;
 /// Index of `$basetexture` in the parameter array (see `BASE_PARAMS`).
 const BASE_TEXTURE_PARAM: usize = 6;
@@ -306,16 +306,13 @@ extern "C" fn init_shader_instance(
     crate::log::info("InitShaderInstance ran for a GModShade_Test material");
 }
 
-/// The vertex format flags the snapshot declares: `DEFAULT_VERTEX_FORMAT` unless the console
-/// variable `gmodshaders_vertex_format` (hexadecimal, optional `0x`) overrides it, which lets the
-/// formats the engine accepts for models be tried without rebuilding.
-fn vertex_format_flags(lit: bool, settings: &crate::settings::Settings) -> c_int {
-    let default = if lit {
+/// The vertex format flags the snapshot declares: position, and for lit materials the normal.
+const fn vertex_format_flags(lit: bool) -> c_int {
+    if lit {
         DEFAULT_VERTEX_FORMAT | VERTEX_NORMAL
     } else {
         DEFAULT_VERTEX_FORMAT
-    };
-    settings.vertex_format.unwrap_or(default)
+    }
 }
 
 /// The material's `$gmodshade_lit` value: 0 off, 1 the full lit shader, 2 to 9 the debugging
@@ -490,7 +487,7 @@ extern "C" fn draw_elements(
         crate::log::info(&format!(
             "DrawElements: snapshot pass (modulation flags {modulation_flags:#x}, \
              vertex compression {vertex_compression:#x}, vertex format {:#x})",
-            vertex_format_flags(lit, &settings)
+            vertex_format_flags(lit)
         ));
     }
     if !api.is_null() && DRAWS.fetch_add(1, Relaxed) < 4 {
@@ -556,13 +553,7 @@ unsafe fn lit_snapshot(
             // plain product.
             crate::api::enable_srgb(shadow, 0, true);
         }
-        crate::api::vertex_format(
-            shadow,
-            vertex_format_flags(lit, settings),
-            1,
-            std::ptr::null(),
-            0,
-        );
+        crate::api::vertex_format(shadow, vertex_format_flags(lit), 1, std::ptr::null(), 0);
         crate::api::set_vertex_shader(shadow, vertex_shader_name(level), 0);
         crate::api::set_pixel_shader(shadow, pixel_shader_name(level), 0);
         crate::api::take_snapshot();
@@ -596,13 +587,7 @@ unsafe fn flashlight_snapshot(
                 crate::api::enable_srgb(shadow, sampler, true);
             }
         }
-        crate::api::vertex_format(
-            shadow,
-            vertex_format_flags(true, settings),
-            1,
-            std::ptr::null(),
-            0,
-        );
+        crate::api::vertex_format(shadow, vertex_format_flags(true), 1, std::ptr::null(), 0);
         crate::api::set_vertex_shader(shadow, FLASHLIGHT_VERTEX, 0);
         crate::api::set_pixel_shader(shadow, FLASHLIGHT_PIXEL, 0);
         crate::api::take_snapshot();
