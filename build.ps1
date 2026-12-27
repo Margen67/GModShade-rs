@@ -50,9 +50,7 @@ Write-Output ("Built {0} ({1:N0} bytes)" -f $dll, $bytes.Length)
 $gm = Join-Path $GmodDir 'garrysmod'
 $installs = @(
     # The engine's mod-shader loader finds this at start-up (GAMEBIN).
-    @{ From = $dll; To = Join-Path $gm 'bin\win64\game_shader_dx9.dll' },
-    # Binary module: registers the shader DLL at run time if the engine did not load it.
-    @{ From = $dll; To = Join-Path $gm 'lua\bin\gmcl_gmodshade_win64.dll' }
+    @{ From = $dll; To = Join-Path $gm 'bin\win64\game_shader_dx9.dll' }
 )
 foreach ($item in $installs) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $item.To) | Out-Null

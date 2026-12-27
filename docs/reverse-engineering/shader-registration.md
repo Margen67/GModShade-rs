@@ -182,7 +182,7 @@ Names inferred; implemented in `src/flag_state.rs`; not yet confirmed in game.
 `CFileSystem_Stdio` primary vtable slot 25 (RVA 0x1d6d0) = `LoadModule(name, pathID, bValidatedDllOnly)`: a null path ID
 becomes `"EXECUTABLE_PATH"`; a name starting `//` is parsed as `//PATHID/file`; otherwise each search path of the path ID is
 tried as `"%s%s"` (search path + name), and if none loads, **the name is tried as given** (so an absolute path works as a
-fallback). Hence `LoadShaderDLL` can load a DLL outside `GAMEBIN` by absolute path. Not yet used by the code; untested in game.
+fallback). Hence `LoadShaderDLL` can load a DLL outside `GAMEBIN` by absolute path. Not used by the code; untested in game.
 
 ## Open / next
 

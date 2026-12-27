@@ -3,8 +3,7 @@
 ## Checks
 
 `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo deny check`,
-cargo-machete, actionlint and PSScriptAnalyzer all run in CI. Tests that need the game's DLLs are skipped unless
-`GMODSHADE_GMOD_BIN` points at `GarrysMod/bin/win64`: `GMODSHADE_GMOD_BIN=... cargo test --test engine_binaries`.
+cargo-machete, actionlint and PSScriptAnalyzer all run in CI.
 
 ## Lints
 
@@ -19,6 +18,6 @@ restriction lints (unsafe documentation, `unwrap`/`expect`/`panic`/indexing). Di
 
 ## Platform-independent code
 
-`src/engine` analyses PE images from byte slices and compiles and tests on any host; everything that touches the game is
+The shader, texture and settings writers compile and test on any host; everything that touches the game is
 `cfg(windows)`. The maintainer's sandbox cannot install a Windows target, so that code was type-checked by compiling it
 with `cfg(windows)` faked on Linux; CI on `windows-latest` is the real build.

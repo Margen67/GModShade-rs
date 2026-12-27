@@ -1,6 +1,6 @@
 # GModShade-rs
 
-Native custom material shaders for Garry's Mod, as a Rust binary module.
+Native custom material shaders for Garry's Mod, written in Rust.
 
 **Status: early proof of concept. Shader registration and drawing a textured test material on brushes and props are confirmed in game; everything else is untested or not written.**
 See [docs/STATUS.md](../docs/STATUS.md) for exactly what exists and what has been verified.
@@ -14,8 +14,7 @@ systems, `x86-64` beta branch or historical builds, and none are planned.
 
 The engine's material system loads `game_shader_dx<N>.dll` and `game_shader_generic_garrysmod.dll`
 from the `GAMEBIN` path at start-up and registers the shaders they list. GModShade-rs is such a shader
-DLL, so no hook, patch or offset is involved. As a fallback the Lua binary module can ask the engine to
-load it at run time, through a function located by RTTI and string references instead of an address.
+DLL, so no hook, patch or offset is involved.
 Details and evidence: [docs/reverse-engineering/shader-registration.md](../docs/reverse-engineering/shader-registration.md).
 
 ## Currently implemented
@@ -25,8 +24,6 @@ Details and evidence: [docs/reverse-engineering/shader-registration.md](../docs/
   first build that drew nothing).
 - Its draw path (declares a vertex format, takes a snapshot, binds `$basetexture`, draws) using the game's own
   compiled `g_premultiplied` shaders. **Written, not yet tested in game.**
-- The signature-free resolver for the engine's `LoadShaderDLL` (tested against the real `materialsystem.dll`
-  statically; the run-time loading path has not been exercised in game).
 
 Not implemented: own HLSL/VCS, lighting, decals, Lua API, VMT parameters. Nothing is documented as working until it has
 been tested.
@@ -70,7 +67,7 @@ needed**; if not, change level or `retry`). The module logs `debug variables: no
 
 The console splits commands at `;`, so each line below is a single command.
 
-1. Install, start Garry's Mod (`dev`, 64-bit). Optional: `lua_run_cl require("gmodshade")` prints a banner in the console.
+1. Install, start Garry's Mod (`dev`, 64-bit).
 2. Check registration: `lua_run_cl print(Material("gmodshaders/test"):GetShader(), Material("gmodshaders/test"):IsError())`
    Expected: `GModShade_Test false` (and no `No render states` line / `Wireframe`).
 3. Check drawing: spawn a prop, look at it, then run (needs a local or singleplayer game):
@@ -166,7 +163,6 @@ baseline `x86-64` target (no `target-cpu`); the local script uses `native`. See 
 ## Known limitations / troubleshooting
 
 - The shader reuses stock `g_premultiplied` shaders; it has no HLSL of its own yet.
-- Run-time loading assumes the DLL is installed in `GAMEBIN`; unverified in game.
 - No unloading: the engine keeps pointers into the shader DLL, so it is never unloaded.
 
 ## Licence

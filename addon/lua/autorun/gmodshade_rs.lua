@@ -87,8 +87,6 @@ end
 -- Client: the command, the labels and the debugging variables
 ----------------------------------------------------------------------------------------------
 if CLIENT then
-    pcall(require, "gmodshade")
-
     concommand.Add("gmodshaders_test", function()
         if game.GetMap() ~= MAP then
             print("gmodshaders_test only works on " .. MAP .. ".")
