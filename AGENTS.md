@@ -20,6 +20,7 @@ Rust module: native custom material shaders for Garry's Mod (win64 dev branch) v
 
 - CI: 7z artifact (`-mx9 -bb3`), baseline x86-64. Release workflow is separate, locked `Cargo.lock`.
 - Local `build.ps1` uses `target-cpu=native`; CI and release must not.
+- GitHub Actions: omit default `shell:`; reference actions by default branch, not tag; use `|-` for multiline `run`; Windows jobs: `POWERSHELL_TELEMETRY_OPTOUT: 1`.
 
 ## Workflow
 
