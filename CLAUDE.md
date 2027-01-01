@@ -1,3 +1,3 @@
 @AGENTS.md
 
-- The sandbox can't build for Windows. Real builds happen only via CI; check CI after every push.
+- Check CI after every push. Cloud sandboxes can't build for Windows, so there CI is the only real build.
